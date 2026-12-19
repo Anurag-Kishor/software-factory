@@ -15,6 +15,7 @@ import { createWorkspace, ROOT } from "./lib/workspace.mjs";
 import { runChecks, formatChecks, run } from "./lib/checks.mjs";
 import { rename, rm } from "node:fs/promises";
 import { RunLog } from "./lib/log.mjs";
+import { recordUsage, todayStatus } from "./lib/usage.mjs";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -49,15 +50,45 @@ await log.step("validate", { ok: true, summary: "spec is valid" });
 await log.step("workspace", { ok: true, summary: relative(ROOT, siteDir) });
 console.log(`[factory] run id: ${id}`);
 
-const remaining = () => Math.max(0, budgetUsd - log.data.totals.costUsd);
-const overBudget = () => useAgents && remaining() <= 0.01;
+// The run's budget is the smaller of --budget and what is left of today's limits.
+let daily = { remaining: { costUsd: Infinity, tokens: Infinity } };
+const runTokens = () => log.data.totals.inputTokens + log.data.totals.outputTokens;
+const remaining = () => Math.max(0, Math.min(budgetUsd, daily.remaining.costUsd) - log.data.totals.costUsd);
+const remainingTokens = () => Math.max(0, daily.remaining.tokens - runTokens());
+const overBudget = () => useAgents && (remaining() <= 0.01 || remainingTokens() <= 0);
 
 // The agents are loaded only when used, so --no-agent works without the SDK set up.
 const agents = useAgents ? await import("./lib/agents.mjs") : null;
 if (agents) {
+  daily = await todayStatus();
+  if (daily.blocked.length) {
+    console.log(`[factory] daily limit reached, the run does not start:\n  - ${daily.blocked.join("\n  - ")}`);
+    console.log("[factory] Run `npm run usage` to see the usage. Raise the limit or wait until tomorrow.");
+    await log.finish("blocked-limit", { blocked: daily.blocked });
+    console.log("\n[factory] status: blocked-limit");
+    process.exit(1);
+  }
+  const t = daily.today;
+  console.log(`[factory] today so far: $${t.costUsd.toFixed(2)} of $${daily.limits.budgetUsd || "no limit"}, ${t.tokens.toLocaleString("en-US")} of ${daily.limits.tokens ? daily.limits.tokens.toLocaleString("en-US") : "no limit"} tokens, ${t.runs} of ${daily.limits.runs || "no limit"} runs`);
   await agents.init();
   console.log(`[factory] provider: ${agents.PROVIDER}, model: ${agents.model()}`);
   Object.assign(log.data, { provider: agents.PROVIDER, model: agents.model() });
+}
+
+/** Add an agent step to the run log and to the usage log. */
+async function agentStep(name, agent, fields) {
+  await log.step(name, { ...fields, agent });
+  await recordUsage({
+    runId: id,
+    slug: spec.slug,
+    provider: agents.PROVIDER,
+    model: agents.model(),
+    agent: name.replace(/#\d+$/, ""),
+    inputTokens: agent.inputTokens ?? 0,
+    outputTokens: agent.outputTokens ?? 0,
+    costUsd: agent.costUsd ?? 0,
+    priced: agent.priced !== false,
+  });
 }
 
 let defects = [];
@@ -70,8 +101,8 @@ let apiError = null;
 for (loop = 1; loop <= maxLoops; loop++) {
   // 3. Code agent (first loop: build; later loops: fix).
   if (agents) {
-    const { result, usage } = await agents.runCodeAgent(siteDir, spec, { defects, checkReport, budgetUsd: remaining() * 0.7 });
-    await log.step(`code-agent#${loop}`, { ok: usage.ok, agent: usage, summary: result.result?.slice(0, 500) || result.subtype });
+    const { result, usage } = await agents.runCodeAgent(siteDir, spec, { defects, checkReport, budgetUsd: remaining() * 0.7, tokenBudget: remainingTokens() * 0.8 });
+    await agentStep(`code-agent#${loop}`, usage, { ok: usage.ok, summary: result.result?.slice(0, 500) || result.subtype });
     if (overBudget()) break;
     if (String(usage.subtype).startsWith("error_api")) {
       apiError = usage.subtype;
@@ -91,7 +122,7 @@ for (loop = 1; loop <= maxLoops; loop++) {
   if (checks.ok) {
     const r = await agents.runReviewAgent(siteDir, spec, { checkReport: formatChecks(checks), screenshots: checks.screenshots, budgetUsd: Math.min(1.5, remaining()) });
     review = r.review;
-    await log.step(`review-agent#${loop}`, { ok: review.approved, agent: r.usage, review, summary: review.summary });
+    await agentStep(`review-agent#${loop}`, r.usage, { ok: review.approved, review, summary: review.summary });
     if (review.approved) break;
     defects = review.defects;
   } else {
@@ -102,7 +133,7 @@ for (loop = 1; loop <= maxLoops; loop++) {
 
 // 6. Result and human gate.
 const passed = checks?.ok && (!agents || review?.approved);
-const status = passed ? "awaiting-approval" : apiError ? "failed-api" : overBudget() ? "failed-budget" : "failed";
+const status = passed ? "awaiting-approval" : apiError ? "failed-api" : overBudget() ? (remainingTokens() <= 0 ? "failed-token-limit" : "failed-budget") : "failed";
 // 7. Preview build: the same site with base /preview/<id>/, so that the intake
 // server can serve it at http://127.0.0.1:<port>/preview/<id>/. Made for every run
 // whose build passed, so a person can also look at a failed run.

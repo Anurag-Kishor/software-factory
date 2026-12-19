@@ -83,7 +83,7 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
 /** Review agent: read-only. Returns { approved, defects, summary } plus usage. */
 export async function runReviewAgent(siteDir, spec, { checkReport, screenshots, budgetUsd = 1, maxTurns = 30 }) {
   const system = await prompt("review-agent");
-  const task = `Specification:\n${JSON.stringify(spec, null, 2)}\n\nAutomated check report:\n${checkReport}\n\nScreenshots (open each one with the Read tool):\n${screenshots.join("\n")}`;
+  const task = `Today is ${new Date().toISOString().slice(0, 10)}. Do not report a date or year as wrong only because it is later than you expect.\n\nSpecification:\n${JSON.stringify(spec, null, 2)}\n\nAutomated check report:\n${checkReport}\n\nScreenshots (open each one with the Read tool):\n${screenshots.join("\n")}`;
   const { result, usage } = await runAgent("review-agent", task, {
     ...baseOptions(siteDir, budgetUsd),
     maxTurns,

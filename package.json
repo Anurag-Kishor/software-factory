@@ -13,6 +13,7 @@
     "approve": "node factory/approve.mjs",
     "validate": "node factory/validate.mjs",
     "intake": "node intake/server.mjs",
+    "usage": "node factory/usage.mjs",
     "test": "node --test factory/test/*.test.mjs intake/*.test.mjs"
   },
   "dependencies": {

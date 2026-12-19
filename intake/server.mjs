@@ -18,6 +18,7 @@ import { rm, rename } from "node:fs/promises";
 import { validateSpec } from "../factory/lib/validate.mjs";
 import { ROOT, createWorkspace } from "../factory/lib/workspace.mjs";
 import { run } from "../factory/lib/checks.mjs";
+import { todayStatus } from "../factory/lib/usage.mjs";
 
 const SPECS = join(ROOT, "specs");
 const PAGE = new URL("./index.html", import.meta.url);
@@ -88,7 +89,7 @@ function notFound(res) {
   return true;
 }
 
-export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "runs"), runFactory = defaultRun } = {}) {
+export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "runs"), runFactory = defaultRun, usageStatus = todayStatus } = {}) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url, "http://localhost");
@@ -113,6 +114,9 @@ export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "run
         await writeFile(file, JSON.stringify(spec, null, 2) + "\n");
         return json(res, 200, { ok: true, path: `specs/${spec.slug}.json`, slug: spec.slug });
       }
+      if (req.method === "GET" && url.pathname === "/api/usage") {
+        return json(res, 200, { ok: true, ...(await usageStatus()) });
+      }
       if (req.method === "POST" && url.pathname === "/api/draft") {
         const { spec } = await readJson(req);
         const { ok, errors } = await validateSpec(spec);
@@ -132,6 +136,10 @@ export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "run
         const file = join(specsDir, `${slug}.json`);
         if (!existsSync(file)) return json(res, 404, { ok: false, errors: [`specs/${slug}.json does not exist. Save the spec first.`] });
         if (running) return json(res, 409, { ok: false, errors: ["A factory run is already in progress. Wait for it to finish."] });
+        if (!noAgent) {
+          const { blocked } = await usageStatus();
+          if (blocked.length) return json(res, 429, { ok: false, errors: ["The daily usage limit is reached, so the run does not start.", ...blocked] });
+        }
         res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" });
         running = runFactory(file, { noAgent: Boolean(noAgent), port: req.socket.localPort });
         let output = "";
