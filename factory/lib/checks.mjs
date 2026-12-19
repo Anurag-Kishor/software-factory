@@ -58,6 +58,26 @@ export async function serve(dir) {
 }
 
 /**
+ * Start Chromium for the checks. Order: CHROME_PATH, Playwright's default
+ * (chromium-headless-shell), Playwright's full Chromium, the installed Google Chrome.
+ * A missing browser is an error of the factory, not a failed check.
+ */
+export async function launchBrowser() {
+  const attempts = process.env.CHROME_PATH
+    ? [{ executablePath: process.env.CHROME_PATH }]
+    : [{}, { channel: "chromium" }, { channel: "chrome" }];
+  const errors = [];
+  for (const options of attempts) {
+    try {
+      return await chromium.launch(options);
+    } catch (err) {
+      errors.push(`${JSON.stringify(options)}: ${err.message.split("\n")[0]}`);
+    }
+  }
+  throw new Error(`No browser for the checks. Run \`npx playwright install chromium\` or set CHROME_PATH.\n${errors.join("\n")}`);
+}
+
+/**
  * Run all automated checks on a site folder.
  * Returns { ok, checks: [{ name, ok, details }], pages, screenshots }.
  */
@@ -108,7 +128,7 @@ export async function runChecks(siteDir, { screenshotsDir }) {
     const checked = linkResult.links.filter((l) => l.state === "OK").length;
     add("internal-links", broken.length === 0, broken.length ? broken.map((l) => `${l.status} ${l.url} (from ${l.parent})`).join("\n") : `${checked} internal links checked`);
 
-    browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+    browser = await launchBrowser();
     for (const vp of VIEWPORTS) {
       const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
       const page = await context.newPage();
@@ -124,7 +144,7 @@ export async function runChecks(siteDir, { screenshotsDir }) {
           const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
           for (const v of axe.violations) {
             if (v.impact === "serious" || v.impact === "critical") {
-              a11yIssues.push(`${path}: ${v.id} (${v.impact}) ${v.help} [${v.nodes.length} nodes]`);
+              a11yIssues.push(formatViolation(path, v));
             }
           }
         }
@@ -138,6 +158,23 @@ export async function runChecks(siteDir, { screenshotsDir }) {
   add("accessibility-and-layout", a11yIssues.length === 0, a11yIssues.length ? a11yIssues.join("\n") : "no serious axe violations, no horizontal scroll");
 
   return { ok: checks.every((c) => c.ok), checks, pages, screenshots };
+}
+
+/**
+ * One axe violation as text the code agent can act on: the rule, and for each
+ * element its CSS selector, its HTML, and axe's reason (for color-contrast:
+ * the measured ratio, the colors, and the ratio that is needed).
+ */
+export function formatViolation(path, v, maxNodes = 3) {
+  const lines = [`${path}: ${v.id} (${v.impact}) ${v.help} [${v.nodes.length} elements] ${v.helpUrl ?? ""}`.trim()];
+  for (const node of v.nodes.slice(0, maxNodes)) {
+    const reason = (node.failureSummary ?? "").replace(/\s*\n\s*/g, " ").replace(/^Fix (any|all) of the following: /, "");
+    lines.push(`  - element: ${node.target.join(" ")}`);
+    lines.push(`    html: ${node.html.replace(/\s+/g, " ").slice(0, 200)}`);
+    if (reason) lines.push(`    reason: ${reason.slice(0, 300)}`);
+  }
+  if (v.nodes.length > maxNodes) lines.push(`  - and ${v.nodes.length - maxNodes} more elements`);
+  return lines.join("\n");
 }
 
 export function formatChecks(result) {

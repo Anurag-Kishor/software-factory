@@ -98,6 +98,7 @@ const status = passed ? "awaiting-approval" : overBudget() ? "failed-budget" : "
 await log.finish(status, { loops: Math.min(loop, maxLoops), review });
 await writeFile(join(runDir, "REPORT.md"), report());
 
+if (checks && !checks.ok) console.log(`\n[factory] failed checks:\n${formatChecks(checks)}`);
 console.log(`\n[factory] status: ${status}`);
 console.log(`[factory] run log: ${relative(ROOT, join(runDir, "run.json"))}`);
 console.log(`[factory] cost: $${log.data.totals.costUsd.toFixed(4)}, agent turns: ${log.data.totals.agentTurns}, time: ${(log.data.durationMs / 1000).toFixed(1)} s`);
@@ -121,7 +122,7 @@ function report() {
     "",
     "## Checks",
     "",
-    ...(checks?.checks ?? []).map((c) => `- ${c.ok ? "PASS" : "FAIL"} ${c.name}: ${c.ok ? c.details : "see run.json"}`),
+    ...(checks?.checks ?? []).map((c) => (c.ok ? `- PASS ${c.name}: ${c.details}` : `- FAIL ${c.name}:\n\n\`\`\`\n${c.details}\n\`\`\``)),
   ];
   if (review) {
     lines.push("", "## Review", "", review.summary, "", ...review.defects.map((x) => `- [${x.severity}] ${x.page}: ${x.description}`));

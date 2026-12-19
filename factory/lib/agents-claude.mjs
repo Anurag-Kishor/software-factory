@@ -4,6 +4,8 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { ROOT } from "./workspace.mjs";
 import { REVIEW_SCHEMA } from "./review-schema.mjs";
 
+const CHECK_SCRIPT = join(ROOT, "factory", "check-site.mjs");
+
 export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
 export const model = () => MODEL;
 export async function init() {
@@ -62,11 +64,12 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
   const task = defects.length || checkReport
     ? `Fix these problems in the site. Keep all other work.\n\nFailed checks:\n${checkReport || "(none)"}\n\nReview defects:\n${defects.map((d, i) => `${i + 1}. [${d.severity}] ${d.page}: ${d.description} Fix: ${d.fix}`).join("\n") || "(none)"}`
     : `Build the portfolio site for this specification:\n\n${JSON.stringify(spec, null, 2)}`;
-  return runAgent("code-agent", task, {
+  const finish = `\n\nBefore you finish, run \`node ${CHECK_SCRIPT}\` to run all the factory's checks, and fix every FAIL.`;
+  return runAgent("code-agent", task + finish, {
     ...baseOptions(siteDir, budgetUsd),
     maxTurns,
     systemPrompt: { type: "preset", preset: "claude_code", append: system },
-    allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash(npx astro build)", "Bash(npx astro build:*)", "Bash(npm run build)"],
+    allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash(npx astro build)", "Bash(npx astro build:*)", "Bash(npm run build)", `Bash(node ${CHECK_SCRIPT})`],
     disallowedTools: ["WebFetch", "WebSearch", "Task"],
   });
 }

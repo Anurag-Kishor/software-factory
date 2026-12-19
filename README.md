@@ -17,7 +17,7 @@ spec.json ─► 1 validate ─► 2 workspace ─► 3 code agent ─► 4 chec
 | 1. Validate | Examines the spec against a JSON schema. A bad spec stops the run. | `spec/schema.json`, `factory/lib/validate.mjs` |
 | 2. Workspace | Copies the Astro template into `runs/<id>/site` and writes the spec into it. | `factory/lib/workspace.mjs` |
 | 3. Code agent | An AI agent (Gemini or Claude) builds the site and does the spec's `requests`. It can read and edit files in the site and run `npx astro build` only. | `factory/lib/agents.mjs`, `prompts/code-agent.md` |
-| 4. Checks | Build, 4 required pages, HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. | `factory/lib/checks.mjs` |
+| 4. Checks | Build, 4 required pages, HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. A failure gives the element, its HTML, and the reason (for contrast: the colors and the ratio). The code agent can run the same checks itself (`node factory/check-site.mjs <site>`). | `factory/lib/checks.mjs` |
 | 5. Review agent | A read-only agent compares the screenshots and source with the spec. It returns structured JSON: `approved`, `defects`. | `prompts/review-agent.md` |
 | 6. Fix loop | Failed checks or blocker defects go back to the code agent. Maximum 3 loops. | `factory/run.mjs` |
 | 7. Human gate | A passed run has status `awaiting-approval`. `npm run approve` copies the site to `sites/<slug>/`. In GitHub Actions, the factory opens a pull request instead. | `factory/approve.mjs`, `.github/workflows/factory.yml` |
@@ -39,9 +39,9 @@ The factory can use Gemini or Claude for the 2 agents.
 | Sign-in | `GEMINI_API_KEY` (Google AI Studio), or your Google account through Vertex AI (see below) | `ANTHROPIC_API_KEY`, or `ant auth login` |
 | Default model | The newest stable `gemini-<version>-pro` in your account's model list | `claude-opus-5-5` |
 | Change the model | `GEMINI_MODEL` | `CLAUDE_MODEL` |
-| Agent loop | A small tool loop in `factory/lib/agents-gemini.mjs` with 5 tools: `list_files`, `read_file`, `write_file`, `edit_file`, `run_build` | The Claude Agent SDK, with an allow-list of its built-in tools |
+| Agent loop | A small tool loop in `factory/lib/agents-gemini.mjs` with 6 tools: `list_files`, `read_file`, `write_file`, `edit_file`, `run_build`, `run_checks` | The Claude Agent SDK, with an allow-list of its built-in tools |
 | Review | 1 request with the screenshots as images and JSON output | An agent that opens the screenshots, with JSON output |
-| Cost in the run log | Only if you set `GEMINI_PRICE_INPUT_PER_MTOK` and `GEMINI_PRICE_OUTPUT_PER_MTOK` (USD for 1M tokens) | From the SDK |
+| Cost in the run log | Built-in list prices for `gemini-2.5-pro` and `gemini-2.5-flash`. For other models, or to correct the prices, set `GEMINI_PRICE_INPUT_PER_MTOK` and `GEMINI_PRICE_OUTPUT_PER_MTOK` (USD for 1M tokens) | From the SDK |
 
 If `FACTORY_PROVIDER` is not set, the factory uses Gemini when `GEMINI_API_KEY` or `GOOGLE_CLOUD_PROJECT` is set, and Claude in all other cases. Set `FACTORY_PROVIDER=gemini` or `FACTORY_PROVIDER=claude` to choose.
 
@@ -93,7 +93,7 @@ npm run factory -- specs/jane-doe.json --max-loops 3 --budget 5
 npm run approve -- runs/<run-id>
 ```
 
-If Playwright cannot download Chromium, set `CHROME_PATH` to a local Chrome, for example `CHROME_PATH=/usr/bin/google-chrome`.
+The checks start Chromium in this order: `CHROME_PATH`, Playwright's headless shell, Playwright's full Chromium, the installed Google Chrome. If none starts, the run stops with an error, not a failed check. If Playwright cannot download a browser, set `CHROME_PATH` to a local Chrome, for example `CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
 
 ## Use it in GitHub Actions
 

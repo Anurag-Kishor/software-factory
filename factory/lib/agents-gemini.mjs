@@ -1,14 +1,15 @@
 // Code agent and review agent on the Gemini API (@google/genai).
 //
 // The Claude provider gets its tool loop from the Claude Agent SDK. Gemini has
-// no such harness, so this file has a small loop with 5 file tools. All paths
+// no such harness, so this file has a small loop with 6 tools. All paths
 // stay inside the site folder.
 import { readFile, writeFile, readdir, mkdir } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep, basename } from "node:path";
 import { GoogleGenAI } from "@google/genai";
 import { ROOT } from "./workspace.mjs";
 import { REVIEW_SCHEMA } from "./review-schema.mjs";
-import { run } from "./checks.mjs";
+import { tmpdir } from "node:os";
+import { run, runChecks, formatChecks } from "./checks.mjs";
 
 // Two ways to reach Gemini:
 //   1. Gemini API with an API key:   GEMINI_API_KEY
@@ -41,11 +42,15 @@ let resolvedModel = process.env.GEMINI_MODEL || null;
 export const model = () => resolvedModel || "auto";
 
 export async function init() {
-  if (resolvedModel) return resolvedModel;
+  if (resolvedModel) {
+    warnIfNoPrice(resolvedModel);
+    return resolvedModel;
+  }
   const names = [];
   const pager = await ai().models.list({ config: { pageSize: 100, queryBase: true } });
   for await (const m of pager) names.push(String(m.name ?? "").split("/").pop());
   resolvedModel = pickNewestPro(names);
+  if (resolvedModel) warnIfNoPrice(resolvedModel);
   if (!resolvedModel) {
     throw new Error(`No "gemini-<version>-pro" model is in the list for this ${backend()} account. Set GEMINI_MODEL. Models found: ${names.slice(0, 20).join(", ")}`);
   }
@@ -61,10 +66,27 @@ export function pickNewestPro(names) {
   return pros[0]?.n ?? null;
 }
 
-// Optional prices in USD per 1M tokens, for the run log and the --budget limit.
-// Without them the cost shows as 0 and only --max-loops and the turn limit apply.
-const PRICE_IN = Number(process.env.GEMINI_PRICE_INPUT_PER_MTOK || 0);
-const PRICE_OUT = Number(process.env.GEMINI_PRICE_OUTPUT_PER_MTOK || 0);
+// Prices in USD for 1M tokens, for the run log and the --budget limit.
+// These are list prices for prompts up to 200K tokens; check them on Google's
+// pricing page. GEMINI_PRICE_INPUT_PER_MTOK and GEMINI_PRICE_OUTPUT_PER_MTOK
+// override them. Thinking tokens count as output.
+export const PRICES = {
+  "gemini-2.5-pro": { input: 1.25, output: 10 },
+  "gemini-2.5-flash": { input: 0.3, output: 2.5 },
+};
+export function prices(env = process.env, modelId = model()) {
+  if (env.GEMINI_PRICE_INPUT_PER_MTOK || env.GEMINI_PRICE_OUTPUT_PER_MTOK) {
+    return { input: Number(env.GEMINI_PRICE_INPUT_PER_MTOK || 0), output: Number(env.GEMINI_PRICE_OUTPUT_PER_MTOK || 0), source: "env" };
+  }
+  const p = PRICES[modelId];
+  return p ? { ...p, source: "table" } : { input: 0, output: 0, source: "unknown" };
+}
+
+function warnIfNoPrice(modelId) {
+  if (prices(process.env, modelId).source === "unknown") {
+    console.warn(`[factory] no price for ${modelId}: the run log shows cost 0 and --budget does not apply. Set GEMINI_PRICE_INPUT_PER_MTOK and GEMINI_PRICE_OUTPUT_PER_MTOK.`);
+  }
+}
 
 let client;
 /** For tests: replace the Gemini client with a stub. */
@@ -117,6 +139,11 @@ const TOOLS = [
     },
   },
   {
+    name: "run_checks",
+    description: "Run all the factory's automated checks on the site (build, pages, HTML, links, accessibility with axe, layout). Returns PASS or FAIL for each check and the details of each failure. Run it before you finish.",
+    parametersJsonSchema: { type: "object", properties: {} },
+  },
+  {
     name: "run_build",
     description: "Run `npx astro build` in the site and return the result and the last part of the output.",
     parametersJsonSchema: { type: "object", properties: {} },
@@ -160,6 +187,10 @@ export async function callTool(siteDir, name, args = {}) {
       await writeFile(full, text.replace(args.old_text, () => args.new_text));
       return { ok: true };
     }
+    case "run_checks": {
+      const result = await runChecks(siteDir, { screenshotsDir: join(tmpdir(), `factory-agent-checks-${process.pid}`) });
+      return { ok: result.ok, report: formatChecks(result).slice(0, 8000) };
+    }
     case "run_build": {
       const r = await run("npx", ["astro", "build"], { cwd: siteDir, env: { SITE_BASE: "/" } });
       return { ok: r.code === 0, output: r.output.slice(-4000) };
@@ -172,9 +203,10 @@ export async function callTool(siteDir, name, args = {}) {
 function addUsage(usage, meta = {}) {
   const input = meta.promptTokenCount ?? 0;
   const output = (meta.candidatesTokenCount ?? 0) + (meta.thoughtsTokenCount ?? 0);
+  const p = prices();
   usage.inputTokens += input;
   usage.outputTokens += output;
-  usage.costUsd += (input * PRICE_IN + output * PRICE_OUT) / 1e6;
+  usage.costUsd += (input * p.input + output * p.output) / 1e6;
 }
 
 const newUsage = () => ({ ok: false, subtype: "", costUsd: 0, inputTokens: 0, outputTokens: 0, turns: 0, durationMs: 0 });
@@ -190,7 +222,7 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
   const task = defects.length || checkReport
     ? `Fix these problems in the site. Keep all other work.\n\nFailed checks:\n${checkReport || "(none)"}\n\nReview defects:\n${defects.map((d, i) => `${i + 1}. [${d.severity}] ${d.page}: ${d.description} Fix: ${d.fix}`).join("\n") || "(none)"}`
     : `Build the portfolio site for this specification:\n\n${JSON.stringify(spec, null, 2)}`;
-  const contents = [{ role: "user", parts: [{ text: `${task}\n\nUse the tools to read and change files. Use run_build to build.` }] }];
+  const contents = [{ role: "user", parts: [{ text: `${task}\n\nUse the tools to read and change files. Use run_build to build. Before you finish, run run_checks and fix every FAIL.` }] }];
   let finalText = "";
   usage.subtype = "error_max_turns";
 
@@ -228,7 +260,7 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
       parts.push({ functionResponse: { id: call.id, name: call.name, response: result } });
     }
     contents.push({ role: "user", parts });
-    if (PRICE_IN + PRICE_OUT > 0 && usage.costUsd >= budgetUsd) {
+    if (prices().source !== "unknown" && usage.costUsd >= budgetUsd) {
       usage.subtype = "error_max_budget_usd";
       break;
     }

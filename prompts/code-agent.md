@@ -11,7 +11,11 @@ Rules:
 2. Do not add npm packages. Do not change `package.json` or `astro.config.mjs`.
 3. Do not use content that is not in the spec. Do not invent projects, employers, or contact details.
 4. Keep the site accessible: one `h1` for each page, alt text for content images, visible focus, color contrast of at least 4.5:1 for text.
+   - Use only the theme colors, as solid colors. These text and background pairs pass in all 3 themes: `text-fg`, `text-muted`, or `text-accent` on `bg-bg` or `bg-card`; `text-bg` on `bg-accent`.
+   - Do not put text on a transparent background color such as `bg-accent/10`, and do not use opacity on text. The mixed color often fails the contrast check.
+   - Do not change the theme colors in `global.css` to fix a contrast failure. Change the classes of the element that fails.
+   - A failed accessibility check gives the element, its colors, the measured ratio, and the ratio that is needed. Fix those elements.
 5. Keep the site responsive from 375 px to 1280 px wide with no horizontal scroll.
-6. When you finish, run `npx astro build` and fix every error.
+6. Before you finish, run the factory's checks (the task tells you how) and fix every FAIL.
 
 Your final message is a short list of the changes you made.

@@ -80,3 +80,10 @@ test("Gemini model: the newest stable Pro model is picked from the model list", 
     assert.equal(model(), "gemini-3-pro");
   }
 });
+
+test("Gemini cost uses the price table, and env prices win", async () => {
+  const { prices } = await import("../lib/agents-gemini.mjs");
+  assert.deepEqual(prices({}, "gemini-2.5-pro"), { input: 1.25, output: 10, source: "table" });
+  assert.equal(prices({ GEMINI_PRICE_INPUT_PER_MTOK: "2", GEMINI_PRICE_OUTPUT_PER_MTOK: "12" }, "gemini-2.5-pro").input, 2);
+  assert.equal(prices({}, "gemini-9-pro").source, "unknown");
+});

@@ -41,3 +41,17 @@ test("the checks find a broken internal link", { timeout: 120_000 }, async () =>
   assert.equal(links.ok, false);
   assert.match(links.details, /missing/);
 });
+
+test("an accessibility failure names the element, its colors, and the needed ratio", { timeout: 120_000 }, async () => {
+  const runs = await mkdtemp(join(tmpdir(), "factory-"));
+  const { runDir, siteDir } = await createWorkspace(example, runs);
+  const card = join(siteDir, "src/components/ProjectCard.astro");
+  await writeFile(card, (await readFile(card, "utf8")).replace("</article>", '<p class="bg-accent/10 text-xs text-accent">low contrast</p>\n</article>'));
+  const result = await runChecks(siteDir, { screenshotsDir: join(runDir, "shots") });
+  const a11y = result.checks.find((c) => c.name === "accessibility-and-layout");
+  assert.equal(a11y.ok, false);
+  assert.match(a11y.details, /color-contrast/);
+  assert.match(a11y.details, /element: /);
+  assert.match(a11y.details, /low contrast/);
+  assert.match(a11y.details, /Expected contrast ratio of 4\.5:1/);
+});
