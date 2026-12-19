@@ -73,6 +73,7 @@ for (loop = 1; loop <= maxLoops; loop++) {
   }
 
   // 4. Automated checks.
+  console.log(`[factory] checks#${loop}: running (build, HTML, links, accessibility, screenshots)...`);
   checks = await runChecks(siteDir, { screenshotsDir: join(runDir, `screenshots-${loop}`) });
   checkReport = checks.ok ? "" : formatChecks(checks);
   await log.step(`checks#${loop}`, { ok: checks.ok, checks: checks.checks, summary: checks.checks.map((c) => `${c.name}=${c.ok ? "pass" : "fail"}`).join(" ") });

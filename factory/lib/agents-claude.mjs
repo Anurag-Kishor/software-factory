@@ -18,6 +18,7 @@ const prompt = (name) => readFile(join(ROOT, "prompts", `${name}.md`), "utf8");
 /** Run one Agent SDK query to the end. Returns the result message plus a usage summary. */
 async function runAgent(label, userPrompt, options) {
   let result;
+  console.log(`[${label}] started with ${MODEL}...`);
   for await (const message of query({ prompt: userPrompt, options })) {
     if (message.type === "assistant") {
       for (const block of message.message.content ?? []) {

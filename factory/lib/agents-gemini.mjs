@@ -228,12 +228,15 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
 
   while (usage.turns < maxTurns) {
     usage.turns++;
+    const t0 = Date.now();
+    console.log(`[code-agent] turn ${usage.turns}: waiting for ${model()}...`);
     const response = await ai().models.generateContent({
       model: model(),
       contents,
       config: { systemInstruction: system, tools: [{ functionDeclarations: TOOLS }] },
     });
     addUsage(usage, response.usageMetadata);
+    console.log(`[code-agent] turn ${usage.turns}: answer in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     const content = response.candidates?.[0]?.content;
     if (!content) {
       usage.subtype = `error_no_content (${response.candidates?.[0]?.finishReason ?? response.promptFeedback?.blockReason ?? "unknown"})`;
@@ -292,6 +295,7 @@ export async function runReviewAgent(siteDir, spec, { checkReport, screenshots }
   }
 
   let review = null;
+  console.log(`[review-agent] waiting for ${model()} (${screenshots.length} screenshots)...`);
   try {
     const response = await ai().models.generateContent({
       model: model(),
