@@ -14,7 +14,7 @@ spec.json ─► 1 validate ─► 2 workspace ─► 3 code agent ─► 4 chec
 
 | Step | What it does | Where |
 | --- | --- | --- |
-| 1. Validate | Examines the spec against a JSON schema. A bad spec stops the run. | `spec/schema.json`, `factory/lib/validate.mjs` |
+| 1. Validate | Examines the spec against a JSON schema. A bad spec stops the run. You can make the spec with the intake form (`npm run intake`). | `spec/schema.json`, `factory/lib/validate.mjs` |
 | 2. Workspace | Copies the Astro template into `runs/<id>/site` and writes the spec into it. | `factory/lib/workspace.mjs` |
 | 3. Code agent | An AI agent (Gemini or Claude) builds the site and does the spec's `requests`. It can read and edit files in the site and run `npx astro build` only. | `factory/lib/agents.mjs`, `prompts/code-agent.md` |
 | 4. Checks | Build, 4 required pages, HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. A failure gives the element, its HTML, and the reason (for contrast: the colors and the ratio). The code agent can run the same checks itself (`node factory/check-site.mjs <site>`). | `factory/lib/checks.mjs` |
@@ -104,12 +104,25 @@ The checks start Chromium in this order: `CHROME_PATH`, Playwright's headless sh
 5. Run the **Factory run** workflow with the spec path.
 6. Examine the pull request: it has the report, and the run's screenshots are in the workflow artifacts. Merge it to publish the site.
 
-## Write a spec
+## Order a site with the intake form
+
+```bash
+npm run intake      # then open http://127.0.0.1:4321
+```
+
+1. Fill in the form. The site address comes from your name; you can change it.
+2. Click **Save the spec**. The server validates the spec with `spec/schema.json` and saves it as `specs/<address>.json`. If an item is not valid, the page lists the items to correct.
+3. Click **Start the factory**. The page shows the run output. Select **Test run without the AI agents** for a run with no cost.
+4. If the run ends with status `awaiting-approval`, preview and approve it as the output tells you.
+
+The server listens on `127.0.0.1` only and runs one factory run at a time. It does not replace an existing spec unless you select **Replace the existing spec**.
+
+## Write a spec by hand
 
 See `spec/schema.json` and the example in `specs/jane-doe.json`. Required fields: `slug`, `name`, `role`, `bio`, `projects`, `skills`, `contact.email`, `theme` (`light`, `dark`, or `ocean`). The optional `requests` list (maximum 5) holds free-text changes for the code agent, for example "Show the project tags as small pills".
 
 ## Tests
 
 ```bash
-npm test   # schema tests, pipeline tests, and Gemini agent tests with a stub client (no API calls)
+npm test   # schema, pipeline, Gemini agent (stub client, no API calls), and intake form tests
 ```
