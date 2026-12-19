@@ -10,6 +10,55 @@ import { AxeBuilder } from "@axe-core/playwright";
 const TEMPLATE_DIR = join(new URL("../..", import.meta.url).pathname, "template");
 const PROTECTED = ["package.json", "package-lock.json", "astro.config.mjs", "APPROVED_PACKAGES.md"];
 
+/** The maximum number of pages in a site. The 404 page is not counted. */
+export function maxPages() {
+  const n = Number(process.env.FACTORY_MAX_PAGES);
+  return Number.isInteger(n) && n > 0 ? n : 7;
+}
+
+/**
+ * Files in src/pages/ that are not static pages. A site may contain only
+ * .astro and .md pages, with no dynamic routes ([param]) and no endpoints.
+ */
+export async function findNonStaticPages(siteDir) {
+  const root = join(siteDir, "src", "pages");
+  const problems = [];
+  async function walk(dir) {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = join(dir, e.name);
+      const rel = relative(siteDir, p).replace(/\\/g, "/");
+      if (e.name.includes("[")) problems.push(`${rel}: dynamic routes are not allowed. Make one static page for each URL.`);
+      else if (e.isDirectory()) await walk(p);
+      else if (!/\.(astro|md)$/.test(e.name)) problems.push(`${rel}: only .astro and .md files can be in src/pages/ (no endpoints). Move other files to src/.`);
+    }
+  }
+  await walk(root);
+  return problems;
+}
+
+/**
+ * The page rules: the home page "/" exists, the site has maxPages() pages or
+ * fewer (404 not counted), and every page has a link from the site (no orphans).
+ * `linked` is the set of page paths that the link crawl from "/" found.
+ */
+export function pageProblems(pages, linked, max = maxPages()) {
+  const real = pages.filter((p) => !is404(p));
+  const problems = [];
+  if (!real.includes("/")) problems.push('the home page "/" is missing (src/pages/index.astro)');
+  if (real.length > max) problems.push(`the site has ${real.length} pages; the maximum is ${max}: ${real.join(", ")}. Remove or merge pages.`);
+  const orphans = real.filter((p) => p !== "/" && !linked.has(p));
+  if (orphans.length) problems.push(`no link goes to these pages (add them to the nav in src/layouts/Base.astro): ${orphans.join(", ")}`);
+  return problems;
+}
+
+const is404 = (p) => p === "/404.html" || p === "/404/";
+
 /** The package name of an import, or null for relative, absolute, and astro: imports. */
 export function packageName(spec) {
   if (/^(\.|\/|astro:|node:|data:|https?:)/.test(spec)) return null;
@@ -149,10 +198,8 @@ export async function runChecks(siteDir, { screenshotsDir }) {
   const htmlFiles = await listHtml(dist);
   const pages = htmlFiles.map((f) => "/" + relative(dist, f).replace(/index\.html$/, "").replace(/\\/g, "/"));
 
-  // 2. Required pages.
-  const required = ["/", "/projects/", "/about/", "/contact/"];
-  const missing = required.filter((p) => !pages.includes(p));
-  add("required-pages", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : `found: ${pages.join(", ")}`);
+  // 2. Static pages only (the page count and the orphan check come after the link crawl).
+  const nonStatic = await findNonStaticPages(siteDir);
 
   // 3. HTML validation.
   const validator = new HtmlValidate({ extends: ["html-validate:standard"] });
@@ -183,13 +230,26 @@ export async function runChecks(siteDir, { screenshotsDir }) {
     const checked = linkResult.links.filter((l) => l.state === "OK").length;
     add("internal-links", broken.length === 0, broken.length ? broken.map((l) => `${l.status} ${l.url} (from ${l.parent})`).join("\n") : `${checked} internal links checked`);
 
+    const linked = new Set(
+      linkResult.links
+        .filter((l) => l.state === "OK" && l.url.startsWith(server.url))
+        .map((l) => {
+          const path = new URL(l.url).pathname;
+          return path.endsWith("/") || path.endsWith(".html") ? path : path + "/";
+        }),
+    );
+    const pageIssues = [...nonStatic, ...pageProblems(pages, linked)];
+    add("pages", pageIssues.length === 0, pageIssues.length ? pageIssues.join("\n") : `${pages.filter((p) => !is404(p)).length} pages (maximum ${maxPages()}): ${pages.filter((p) => !is404(p)).join(", ")}`);
+
+    // Home first, then the other pages in order. At most maxPages() + 1 pages get screenshots.
+    const shotPages = ["/", ...pages.filter((p) => p !== "/" && !is404(p)).sort()].filter((p) => pages.includes(p)).slice(0, maxPages() + 1);
     browser = await launchBrowser();
     for (const vp of VIEWPORTS) {
       const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
       const page = await context.newPage();
-      for (const path of required.filter((p) => pages.includes(p))) {
+      for (const path of shotPages) {
         await page.goto(server.url + path, { waitUntil: "networkidle" });
-        const name = `${vp.name}${path === "/" ? "-home" : path.replace(/\//g, "-").replace(/-$/, "")}.png`;
+        const name = `${vp.name}${path === "/" ? "-home" : path.replace(/\.html$/, "").replace(/\//g, "-").replace(/-$/, "")}.png`;
         const file = join(screenshotsDir, name);
         await page.screenshot({ path: file, fullPage: true });
         screenshots.push(file);

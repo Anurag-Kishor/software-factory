@@ -59,8 +59,8 @@
     "requests": {
       "type": "array",
       "maxItems": 5,
-      "items": { "type": "string", "minLength": 3, "maxLength": 300 },
-      "description": "Optional free-text change requests for the code agent, for example 'Add a dark mode toggle'."
+      "items": { "type": "string", "minLength": 3, "maxLength": 1000 },
+      "description": "Optional free-text change requests for the code agent, for example 'Add a dark mode toggle' or 'Add a Talks page with this text: ...'. A request can add, change, rename, or remove pages (7 pages maximum, home included)."
     }
   }
 }
