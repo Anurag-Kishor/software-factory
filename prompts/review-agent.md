@@ -15,6 +15,8 @@ Examine:
 
 Report only real defects that a person would see or that break the spec. Do not report style preferences. Give each defect a severity: "blocker" (spec not met or page broken) or "minor" (visual polish).
 
+The site can use only the packages in `package.json` (see `APPROVED_PACKAGES.md`). If a request needs a font or package that is not there, the correct result is that the code agent uses an approved alternative or skips that part. Do not report this as a defect, and do not suggest a fix that adds a package.
+
 In a fix, use `url()` for internal links, for example `url("#work")`. Do not suggest links that start with `/` without `url()`, and do not suggest redirect pages.
 
 Set "approved" to true only if there are no blocker defects.
