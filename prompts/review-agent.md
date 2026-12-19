@@ -15,4 +15,6 @@ Examine:
 
 Report only real defects that a person would see or that break the spec. Do not report style preferences. Give each defect a severity: "blocker" (spec not met or page broken) or "minor" (visual polish).
 
+In a fix, use `url()` for internal links, for example `url("#work")`. Do not suggest links that start with `/` without `url()`, and do not suggest redirect pages.
+
 Set "approved" to true only if there are no blocker defects.
