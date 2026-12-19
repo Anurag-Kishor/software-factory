@@ -4,7 +4,9 @@
   "private": true,
   "description": "A prototype AI software factory that turns a portfolio spec into a tested, reviewed static site.",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "setup": "npm install && npm --prefix template install && npx playwright install chromium",
     "factory": "node factory/run.mjs",
@@ -15,6 +17,7 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.353",
     "@axe-core/playwright": "^4.14.1",
+    "@google/genai": "^3.12.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "html-validate": "^11.29.0",

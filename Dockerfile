@@ -2,7 +2,7 @@
 # change the host or other runs.
 #
 #   docker build -t software-factory .
-#   docker run --rm -e ANTHROPIC_API_KEY -v "$PWD/specs:/app/specs:ro" -v "$PWD/runs:/app/runs" \
+#   docker run --rm -e GEMINI_API_KEY -v "$PWD/specs:/app/specs:ro" -v "$PWD/runs:/app/runs" \
 #     software-factory node factory/run.mjs specs/jane-doe.json
 FROM mcr.microsoft.com/playwright:v1.66.1-noble
 WORKDIR /app

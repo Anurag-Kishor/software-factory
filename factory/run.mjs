@@ -52,7 +52,10 @@ const overBudget = () => useAgents && remaining() <= 0.01;
 
 // The agents are loaded only when used, so --no-agent works without the SDK set up.
 const agents = useAgents ? await import("./lib/agents.mjs") : null;
-if (agents) console.log(`[factory] model: ${agents.MODEL}`);
+if (agents) {
+  console.log(`[factory] provider: ${agents.PROVIDER}, model: ${agents.MODEL}`);
+  Object.assign(log.data, { provider: agents.PROVIDER, model: agents.MODEL });
+}
 
 let defects = [];
 let checkReport = "";
@@ -110,7 +113,7 @@ function report() {
     "",
     `- Status: **${status}**`,
     `- Spec: \`${d.spec}\``,
-    `- Agents: ${useAgents ? "on" : "off (--no-agent)"}`,
+    `- Agents: ${useAgents ? `${d.provider} (${d.model})` : "off (--no-agent)"}`,
     `- Loops: ${Math.min(loop, maxLoops)} of ${maxLoops}`,
     `- Cost: $${d.totals.costUsd.toFixed(4)} (input ${d.totals.inputTokens} tokens, output ${d.totals.outputTokens} tokens)`,
     `- Time: ${(d.durationMs / 1000).toFixed(1)} s`,

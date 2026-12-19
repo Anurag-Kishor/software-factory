@@ -16,9 +16,9 @@ spec.json ─► 1 validate ─► 2 workspace ─► 3 code agent ─► 4 chec
 | --- | --- | --- |
 | 1. Validate | Examines the spec against a JSON schema. A bad spec stops the run. | `spec/schema.json`, `factory/lib/validate.mjs` |
 | 2. Workspace | Copies the Astro template into `runs/<id>/site` and writes the spec into it. | `factory/lib/workspace.mjs` |
-| 3. Code agent | A Claude agent (Claude Agent SDK) builds the site and does the spec's `requests`. It can edit files and run `npx astro build` only. | `factory/lib/agents.mjs`, `prompts/code-agent.md` |
+| 3. Code agent | An AI agent (Gemini or Claude) builds the site and does the spec's `requests`. It can read and edit files in the site and run `npx astro build` only. | `factory/lib/agents.mjs`, `prompts/code-agent.md` |
 | 4. Checks | Build, 4 required pages, HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. | `factory/lib/checks.mjs` |
-| 5. Review agent | A read-only Claude agent compares the screenshots and source with the spec. It returns structured JSON: `approved`, `defects`. | `prompts/review-agent.md` |
+| 5. Review agent | A read-only agent compares the screenshots and source with the spec. It returns structured JSON: `approved`, `defects`. | `prompts/review-agent.md` |
 | 6. Fix loop | Failed checks or blocker defects go back to the code agent. Maximum 3 loops. | `factory/run.mjs` |
 | 7. Human gate | A passed run has status `awaiting-approval`. `npm run approve` copies the site to `sites/<slug>/`. In GitHub Actions, the factory opens a pull request instead. | `factory/approve.mjs`, `.github/workflows/factory.yml` |
 | 8. Deploy | On each push to `main`, every site in `sites/` is built and published to GitHub Pages at `/<repo>/<slug>/`. | `.github/workflows/deploy.yml` |
@@ -26,9 +26,24 @@ spec.json ─► 1 validate ─► 2 workspace ─► 3 code agent ─► 4 chec
 Support parts:
 
 - **Run log.** Each run writes `runs/<id>/run.json` (steps, tokens, cost, time, loops, check results) and `REPORT.md`.
-- **Budget.** `--budget` (USD, default 5) limits the whole run. Each agent call gets `maxBudgetUsd` from what is left.
-- **Guardrails.** Agents run with `permissionMode: "dontAsk"` and an allow-list of tools. They have no web access and do not load your own Claude settings.
+- **Budget.** `--budget` (USD, default 5) limits the whole run. For Gemini, the limit applies only when you set the prices (see below).
+- **Guardrails.** Agents get only file tools for the site folder and a build command. They have no web access and cannot change `package.json`, `astro.config.mjs`, or the spec.
 - **Sandbox.** `Dockerfile` runs the factory in a new container for each run.
+
+## Model providers
+
+The factory can use Gemini or Claude for the 2 agents.
+
+| | Gemini | Claude |
+| --- | --- | --- |
+| Key | `GEMINI_API_KEY` (from Google AI Studio) | `ANTHROPIC_API_KEY`, or `ant auth login` |
+| Default model | `gemini-pro-latest` (Google's alias for the newest Gemini Pro) | `claude-opus-5-5` |
+| Change the model | `GEMINI_MODEL` | `CLAUDE_MODEL` |
+| Agent loop | A small tool loop in `factory/lib/agents-gemini.mjs` with 5 tools: `list_files`, `read_file`, `write_file`, `edit_file`, `run_build` | The Claude Agent SDK, with an allow-list of its built-in tools |
+| Review | 1 request with the screenshots as images and JSON output | An agent that opens the screenshots, with JSON output |
+| Cost in the run log | Only if you set `GEMINI_PRICE_INPUT_PER_MTOK` and `GEMINI_PRICE_OUTPUT_PER_MTOK` (USD for 1M tokens) | From the SDK |
+
+If `FACTORY_PROVIDER` is not set, the factory uses Gemini when `GEMINI_API_KEY` is set, and Claude in all other cases. Set `FACTORY_PROVIDER=gemini` or `FACTORY_PROVIDER=claude` to choose.
 
 ## Use it on your computer
 
@@ -36,7 +51,8 @@ Needs Node.js 22 or later.
 
 ```bash
 npm run setup                 # installs packages and Playwright Chromium
-export ANTHROPIC_API_KEY=...  # or: ant auth login
+export GEMINI_API_KEY=...     # Gemini
+# or: export ANTHROPIC_API_KEY=...  (or ant auth login) for Claude
 
 # Full run with agents
 npm run factory -- specs/jane-doe.json
@@ -53,11 +69,9 @@ npm run approve -- runs/<run-id>
 
 If Playwright cannot download Chromium, set `CHROME_PATH` to a local Chrome, for example `CHROME_PATH=/usr/bin/google-chrome`.
 
-The model is `claude-opus-5-5`. Set `FACTORY_MODEL` to use a different model.
-
 ## Use it in GitHub Actions
 
-1. Add the repository secret `ANTHROPIC_API_KEY`.
+1. Add the repository secret `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY` for Claude). To pin a model, add the repository variable `GEMINI_MODEL` or `CLAUDE_MODEL`.
 2. In **Settings > Actions > General**, turn on **Allow GitHub Actions to create and approve pull requests**.
 3. In **Settings > Pages**, set **Source** to **GitHub Actions**.
 4. Add a spec file to `specs/` and push it.
@@ -71,5 +85,5 @@ See `spec/schema.json` and the example in `specs/jane-doe.json`. Required fields
 ## Tests
 
 ```bash
-npm test   # schema tests and pipeline tests with no agents
+npm test   # schema tests, pipeline tests, and Gemini agent tests with a stub client (no API calls)
 ```

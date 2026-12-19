@@ -40,8 +40,11 @@ jobs:
       - name: Run the factory
         id: factory
         env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          FACTORY_MODEL: ${{ vars.FACTORY_MODEL }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          FACTORY_PROVIDER: ${{ vars.FACTORY_PROVIDER }}
         run: |
           node factory/run.mjs "${{ inputs.spec }}" --max-loops "${{ inputs.max_loops }}" --budget "${{ inputs.budget }}"
           echo "run_dir=$(ls -d runs/*/ | head -1)" >> "$GITHUB_OUTPUT"
