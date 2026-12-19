@@ -36,14 +36,39 @@ The factory can use Gemini or Claude for the 2 agents.
 
 | | Gemini | Claude |
 | --- | --- | --- |
-| Key | `GEMINI_API_KEY` (from Google AI Studio) | `ANTHROPIC_API_KEY`, or `ant auth login` |
-| Default model | `gemini-pro-latest` (Google's alias for the newest Gemini Pro) | `claude-opus-5-5` |
+| Sign-in | `GEMINI_API_KEY` (Google AI Studio), or your Google account through Vertex AI (see below) | `ANTHROPIC_API_KEY`, or `ant auth login` |
+| Default model | The newest stable `gemini-<version>-pro` in your account's model list | `claude-opus-5-5` |
 | Change the model | `GEMINI_MODEL` | `CLAUDE_MODEL` |
 | Agent loop | A small tool loop in `factory/lib/agents-gemini.mjs` with 5 tools: `list_files`, `read_file`, `write_file`, `edit_file`, `run_build` | The Claude Agent SDK, with an allow-list of its built-in tools |
 | Review | 1 request with the screenshots as images and JSON output | An agent that opens the screenshots, with JSON output |
 | Cost in the run log | Only if you set `GEMINI_PRICE_INPUT_PER_MTOK` and `GEMINI_PRICE_OUTPUT_PER_MTOK` (USD for 1M tokens) | From the SDK |
 
-If `FACTORY_PROVIDER` is not set, the factory uses Gemini when `GEMINI_API_KEY` is set, and Claude in all other cases. Set `FACTORY_PROVIDER=gemini` or `FACTORY_PROVIDER=claude` to choose.
+If `FACTORY_PROVIDER` is not set, the factory uses Gemini when `GEMINI_API_KEY` or `GOOGLE_CLOUD_PROJECT` is set, and Claude in all other cases. Set `FACTORY_PROVIDER=gemini` or `FACTORY_PROVIDER=claude` to choose.
+
+### Gemini through Vertex AI with your Google sign-in
+
+This way needs no API key. The factory uses Application Default Credentials.
+
+1. Install the Google Cloud CLI (`gcloud`).
+2. Select a Google Cloud project with billing turned on, and turn on the Vertex AI API:
+   ```bash
+   gcloud config set project YOUR_PROJECT_ID
+   gcloud services enable aiplatform.googleapis.com
+   ```
+3. Sign in:
+   ```bash
+   gcloud auth application-default login
+   ```
+4. Set the project. The location is optional; the default is `global`.
+   ```bash
+   export GOOGLE_CLOUD_PROJECT=YOUR_PROJECT_ID
+   export GOOGLE_CLOUD_LOCATION=global
+   ```
+5. Run the factory: `npm run factory -- specs/jane-doe.json`.
+
+Your Google account needs the **Vertex AI User** role (`roles/aiplatform.user`) on the project. If `GEMINI_API_KEY` and `GOOGLE_CLOUD_PROJECT` are both set, the factory uses the API key. Set `GEMINI_BACKEND=vertex` to use Vertex AI.
+
+If the factory cannot find a Pro model in the model list, set `GEMINI_MODEL` to a model ID that your project can use.
 
 ## Use it on your computer
 
@@ -51,7 +76,8 @@ Needs Node.js 22 or later.
 
 ```bash
 npm run setup                 # installs packages and Playwright Chromium
-export GEMINI_API_KEY=...     # Gemini
+export GEMINI_API_KEY=...     # Gemini with an API key
+# or: export GOOGLE_CLOUD_PROJECT=...  after gcloud auth application-default login (Vertex AI)
 # or: export ANTHROPIC_API_KEY=...  (or ant auth login) for Claude
 
 # Full run with agents
@@ -71,7 +97,7 @@ If Playwright cannot download Chromium, set `CHROME_PATH` to a local Chrome, for
 
 ## Use it in GitHub Actions
 
-1. Add the repository secret `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY` for Claude). To pin a model, add the repository variable `GEMINI_MODEL` or `CLAUDE_MODEL`.
+1. Add the repository secret `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY` for Claude). Vertex AI in GitHub Actions needs Workload Identity Federation, which this prototype does not set up. To pin a model, add the repository variable `GEMINI_MODEL` or `CLAUDE_MODEL`.
 2. In **Settings > Actions > General**, turn on **Allow GitHub Actions to create and approve pull requests**.
 3. In **Settings > Pages**, set **Source** to **GitHub Actions**.
 4. Add a spec file to `specs/` and push it.

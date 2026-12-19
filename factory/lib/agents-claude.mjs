@@ -5,6 +5,10 @@ import { ROOT } from "./workspace.mjs";
 import { REVIEW_SCHEMA } from "./review-schema.mjs";
 
 export const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+export const model = () => MODEL;
+export async function init() {
+  return MODEL;
+}
 
 
 const prompt = (name) => readFile(join(ROOT, "prompts", `${name}.md`), "utf8");

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadSpec } from "../lib/validate.mjs";
 import { createWorkspace } from "../lib/workspace.mjs";
-import { callTool, runCodeAgent, runReviewAgent, setClient } from "../lib/agents-gemini.mjs";
+import { backend, callTool, clientOptions, init, model, pickNewestPro, runCodeAgent, runReviewAgent, setClient } from "../lib/agents-gemini.mjs";
 
 const example = await loadSpec(new URL("../../spec/examples/jane-doe.json", import.meta.url).pathname);
 const workspace = async () => (await createWorkspace(example, await mkdtemp(join(tmpdir(), "factory-")))).siteDir;
@@ -55,4 +55,28 @@ test("Gemini review agent returns parsed JSON and rejects bad JSON", async () =>
   const bad = await runReviewAgent(siteDir, example, { checkReport: "", screenshots: [] });
   assert.equal(bad.review.approved, false);
   assert.equal(bad.usage.ok, false);
+});
+
+test("Gemini backend: API key or Vertex AI with Application Default Credentials", () => {
+  assert.deepEqual(clientOptions({ GEMINI_API_KEY: "k" }), { apiKey: "k" });
+  assert.deepEqual(clientOptions({ GOOGLE_CLOUD_PROJECT: "p" }), { vertexai: true, project: "p", location: "global" });
+  assert.deepEqual(clientOptions({ GOOGLE_CLOUD_PROJECT: "p", GOOGLE_CLOUD_LOCATION: "us-central1" }).location, "us-central1");
+  assert.equal(backend({ GEMINI_API_KEY: "k", GOOGLE_CLOUD_PROJECT: "p" }), "apikey");
+  assert.equal(backend({ GEMINI_API_KEY: "k", GOOGLE_CLOUD_PROJECT: "p", GEMINI_BACKEND: "vertex" }), "vertex");
+  assert.throws(() => backend({}), /GOOGLE_CLOUD_PROJECT/);
+  assert.throws(() => clientOptions({ GEMINI_BACKEND: "vertex" }), /GOOGLE_CLOUD_PROJECT/);
+});
+
+test("Gemini model: the newest stable Pro model is picked from the model list", async () => {
+  assert.equal(pickNewestPro(["gemini-2.5-pro", "gemini-3-pro", "gemini-3.5-pro-preview", "gemini-3-flash", "gemini-10-pro"]), "gemini-10-pro");
+  assert.equal(pickNewestPro(["gemini-3-flash"]), null);
+  async function* pages() {
+    yield { name: "publishers/google/models/gemini-2.5-pro" };
+    yield { name: "publishers/google/models/gemini-3-pro" };
+  }
+  setClient({ models: { list: async () => pages() } });
+  if (!process.env.GEMINI_MODEL) {
+    assert.equal(await init(), "gemini-3-pro");
+    assert.equal(model(), "gemini-3-pro");
+  }
 });

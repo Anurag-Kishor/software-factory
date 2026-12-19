@@ -10,9 +10,56 @@ import { ROOT } from "./workspace.mjs";
 import { REVIEW_SCHEMA } from "./review-schema.mjs";
 import { run } from "./checks.mjs";
 
-// "gemini-pro-latest" is Google's alias for the newest Gemini Pro model.
-// Set GEMINI_MODEL to pin a version.
-export const MODEL = process.env.GEMINI_MODEL || "gemini-pro-latest";
+// Two ways to reach Gemini:
+//   1. Gemini API with an API key:   GEMINI_API_KEY
+//   2. Vertex AI with your Google sign-in (Application Default Credentials from
+//      `gcloud auth application-default login`): GOOGLE_CLOUD_PROJECT, and
+//      optionally GOOGLE_CLOUD_LOCATION (default "global").
+// If both are set, GEMINI_BACKEND=vertex or GEMINI_BACKEND=apikey chooses.
+export function backend(env = process.env) {
+  const choice = (env.GEMINI_BACKEND || "").toLowerCase();
+  if (choice === "vertex" || choice === "apikey") return choice;
+  if (choice) throw new Error(`GEMINI_BACKEND must be "vertex" or "apikey", not "${choice}"`);
+  if (env.GEMINI_API_KEY) return "apikey";
+  if (env.GOOGLE_CLOUD_PROJECT) return "vertex";
+  throw new Error("Set GEMINI_API_KEY, or set GOOGLE_CLOUD_PROJECT and run `gcloud auth application-default login`.");
+}
+
+/** Options for the GoogleGenAI client. Vertex AI uses Application Default Credentials. */
+export function clientOptions(env = process.env) {
+  if (backend(env) === "apikey") {
+    if (!env.GEMINI_API_KEY) throw new Error("GEMINI_BACKEND=apikey needs GEMINI_API_KEY");
+    return { apiKey: env.GEMINI_API_KEY };
+  }
+  if (!env.GOOGLE_CLOUD_PROJECT) throw new Error("Vertex AI needs GOOGLE_CLOUD_PROJECT");
+  return { vertexai: true, project: env.GOOGLE_CLOUD_PROJECT, location: env.GOOGLE_CLOUD_LOCATION || "global" };
+}
+
+// Set GEMINI_MODEL to pin a model. If it is not set, the factory asks the API
+// for its model list and uses the newest stable "gemini-<version>-pro" model.
+let resolvedModel = process.env.GEMINI_MODEL || null;
+export const model = () => resolvedModel || "auto";
+
+export async function init() {
+  if (resolvedModel) return resolvedModel;
+  const names = [];
+  const pager = await ai().models.list({ config: { pageSize: 100, queryBase: true } });
+  for await (const m of pager) names.push(String(m.name ?? "").split("/").pop());
+  resolvedModel = pickNewestPro(names);
+  if (!resolvedModel) {
+    throw new Error(`No "gemini-<version>-pro" model is in the list for this ${backend()} account. Set GEMINI_MODEL. Models found: ${names.slice(0, 20).join(", ")}`);
+  }
+  return resolvedModel;
+}
+
+/** From model IDs, pick the highest version of "gemini-<version>-pro" (no preview, experimental, or dated IDs). */
+export function pickNewestPro(names) {
+  const pros = names
+    .map((n) => ({ n, m: /^gemini-(\d+(?:\.\d+)?)-pro$/.exec(n) }))
+    .filter((x) => x.m)
+    .sort((a, b) => Number(b.m[1]) - Number(a.m[1]));
+  return pros[0]?.n ?? null;
+}
 
 // Optional prices in USD per 1M tokens, for the run log and the --budget limit.
 // Without them the cost shows as 0 and only --max-loops and the turn limit apply.
@@ -26,8 +73,7 @@ export function setClient(c) {
 }
 function ai() {
   if (client) return client;
-  if (!process.env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not set");
-  client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  client = new GoogleGenAI(clientOptions());
   return client;
 }
 
@@ -151,7 +197,7 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
   while (usage.turns < maxTurns) {
     usage.turns++;
     const response = await ai().models.generateContent({
-      model: MODEL,
+      model: model(),
       contents,
       config: { systemInstruction: system, tools: [{ functionDeclarations: TOOLS }] },
     });
@@ -216,7 +262,7 @@ export async function runReviewAgent(siteDir, spec, { checkReport, screenshots }
   let review = null;
   try {
     const response = await ai().models.generateContent({
-      model: MODEL,
+      model: model(),
       contents: [{ role: "user", parts }],
       config: {
         systemInstruction: system.replace("Open each screenshot with the Read tool.", "The screenshots are in the message.").replace(" You can read it.", " It is in the message."),
