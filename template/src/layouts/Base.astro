@@ -8,6 +8,7 @@ interface Props {
   description?: string;
 }
 const { title, description = spec.tagline ?? `${spec.name}, ${spec.role}` } = Astro.props;
+// One entry for each page in src/pages/ (404 excluded). A site has 7 pages or fewer.
 const nav = [
   { href: url(), label: "Home" },
   { href: url("projects/"), label: "Projects" },
@@ -29,7 +30,7 @@ const current = Astro.url.pathname;
     <header class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 px-6 py-6">
       <a href={url()} class="text-lg font-semibold">{spec.name}</a>
       <nav aria-label="Main">
-        <ul class="flex gap-5 text-sm">
+        <ul class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
           {nav.map((item) => (
             <li>
               <a

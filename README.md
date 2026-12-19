@@ -17,7 +17,7 @@ spec.json ─► 1 validate ─► 2 workspace ─► 3 code agent ─► 4 chec
 | 1. Validate | Examines the spec against a JSON schema. A bad spec stops the run. You can make the spec with the intake form (`npm run intake`). | `spec/schema.json`, `factory/lib/validate.mjs` |
 | 2. Workspace | Copies the Astro template into `runs/<id>/site` and writes the spec into it. | `factory/lib/workspace.mjs` |
 | 3. Code agent | An AI agent (Gemini or Claude) builds the site and does the spec's `requests`. It can read and edit files in the site and run `npx astro build` only. | `factory/lib/agents.mjs`, `prompts/code-agent.md` |
-| 4. Checks | Approved packages only, build, 4 required pages, HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. A failure gives the element, its HTML, and the reason (for contrast: the colors and the ratio). The code agent can run the same checks itself (`node factory/check-site.mjs <site>`). | `factory/lib/checks.mjs` |
+| 4. Checks | Approved packages only, build, page rules (home page required, 7 pages maximum with `FACTORY_MAX_PAGES`, static `.astro`/`.md` pages only, a link to each page), HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. A failure gives the element, its HTML, and the reason (for contrast: the colors and the ratio). The code agent can run the same checks itself (`node factory/check-site.mjs <site>`). | `factory/lib/checks.mjs` |
 | 5. Review agent | A read-only agent compares the screenshots and source with the spec. It returns structured JSON: `approved`, `defects`. | `prompts/review-agent.md` |
 | 6. Fix loop | Failed checks or blocker defects go back to the code agent. Maximum 3 loops. | `factory/run.mjs` |
 | 7. Human gate | A passed run has status `awaiting-approval`. The factory also builds a preview copy in `runs/<id>/preview/`, which the intake server shows at `/preview/<id>/`. `npm run approve` copies the site to `sites/<slug>/`. In GitHub Actions, the factory opens a pull request instead. | `factory/approve.mjs`, `.github/workflows/factory.yml` |
@@ -168,6 +168,18 @@ The server listens on `127.0.0.1` only and runs one factory run at a time. It do
 ## Write a spec by hand
 
 See `spec/schema.json` and the example in `specs/jane-doe.json`. Required fields: `slug`, `name`, `role`, `bio`, `projects`, `skills`, `contact.email`, `theme` (`light`, `dark`, or `ocean`). The optional `requests` list (maximum 5) holds free-text changes for the code agent, for example "Show the project tags as small pills".
+
+### Pages
+
+A site is not limited to the 4 pages of the template. A change request can add, change, rename, or remove pages:
+
+- The home page (`/`) is required. All other pages are optional.
+- A site can have 7 pages or fewer, home included. Set `FACTORY_MAX_PAGES` to change the limit. A 404 page is not counted.
+- Pages are static: `.astro` or `.md` files in `src/pages/`. Dynamic routes and endpoints fail the checks.
+- Each page must have a link to it (the agent adds new pages to the nav). A page with no link fails the checks.
+- The agents do not invent content. Put the text of a new page in the request, for example "Add a Talks page with this text: ...". A request can have 1000 characters.
+
+The checks take screenshots of every page, and the review agent examines all of them.
 
 ## Tests
 
