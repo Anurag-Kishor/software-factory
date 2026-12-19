@@ -22,7 +22,9 @@ test("packageName", () => {
 test("a site that uses every approved package passes all checks", { timeout: 120_000 }, async () => {
   const { runDir, siteDir } = await workspace();
   await edit(join(siteDir, "src/layouts/Base.astro"), (s) =>
-    s.replace('import "@fontsource-variable/inter";', 'import "@fontsource-variable/inter";\nimport "@fontsource-variable/space-grotesk";\nimport "@fontsource-variable/playfair-display";\nimport "@fontsource-variable/jetbrains-mono";'));
+    s
+      .replace('import "@fontsource-variable/inter";', 'import "@fontsource-variable/inter";\nimport "@fontsource-variable/space-grotesk";\nimport "@fontsource-variable/playfair-display";\nimport "@fontsource-variable/jetbrains-mono";\nimport { ClientRouter } from "astro:transitions";')
+      .replace("</head>", "  <ClientRouter />\n  </head>"));
   await edit(join(siteDir, "src/pages/about.astro"), (s) =>
     s
       .replace('import Base from "../layouts/Base.astro";', 'import Base from "../layouts/Base.astro";\nimport { Icon } from "astro-icon/components";')
@@ -32,6 +34,7 @@ test("a site that uses every approved package passes all checks", { timeout: 120
   assert.equal(result.ok, true, JSON.stringify(result.checks.filter((c) => !c.ok), null, 2));
   const html = await readFile(join(siteDir, "dist/about/index.html"), "utf8");
   assert.match(html, /data-icon="lucide:sparkles"/);
+  assert.match(html, /astro-view-transitions-enabled/);
 });
 
 test("an import of a package that is not approved fails the check", async () => {

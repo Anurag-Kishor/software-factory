@@ -8,5 +8,7 @@ export default defineConfig({
   trailingSlash: "always",
   // astro-icon puts only the icons that a page uses into the HTML, as inline SVG.
   integrations: [icon({ include: { lucide: ["*"], "simple-icons": ["*"] } })],
-  vite: { plugins: [tailwindcss()] },
+  // The factory links each run's node_modules to the template. Without this, some
+  // .astro files inside packages (for example ClientRouter) fail to build.
+  vite: { plugins: [tailwindcss()], resolve: { preserveSymlinks: true } },
 });

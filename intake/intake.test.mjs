@@ -22,10 +22,12 @@ async function start() {
     const done = new Promise((r) => setTimeout(() => { output.end(`[factory] run id: ${RUN_ID}\n[factory] status: awaiting-approval\n[factory] preview-ready: ${RUN_ID}\n`); r(0); }, 20));
     return { output, done };
   };
-  const server = createIntakeServer({ specsDir, runsDir, runFactory });
+  const usage = { blocked: [] };
+  const usageStatus = async () => ({ today: { costUsd: 0, tokens: 0, runs: 0 }, limits: { budgetUsd: 5, tokens: 2000000, runs: 20 }, remaining: {}, blocked: usage.blocked });
+  const server = createIntakeServer({ specsDir, runsDir, runFactory, usageStatus });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${server.address().port}`;
-  return { url, specsDir, runs, close: () => new Promise((r) => server.close(r)) };
+  return { url, specsDir, runs, usage, close: () => new Promise((r) => server.close(r)) };
 }
 
 const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -51,6 +53,12 @@ test("the server validates, saves, refuses to replace without permission, and st
     assert.equal(res.status, 400);
     res = await post(`${s.url}/api/run`, { slug: "nobody" });
     assert.equal(res.status, 404);
+    // A run with agents is refused at the daily limit; a test run without agents is not.
+    s.usage.blocked = ["today's estimated cost reached the daily budget"];
+    res = await post(`${s.url}/api/run`, { slug: "jane-doe" });
+    assert.equal(res.status, 429);
+    assert.match((await res.json()).errors.join(), /daily usage limit/);
+    assert.match(JSON.stringify(await (await fetch(`${s.url}/api/usage`)).json()), /daily budget/);
     res = await post(`${s.url}/api/run`, { slug: "jane-doe", noAgent: true });
     const text = await res.text();
     assert.match(text, /exit code: 0/);

@@ -106,6 +106,33 @@ The checks start Chromium in this order: `CHROME_PATH`, Playwright's headless sh
 5. Run the **Factory run** workflow with the spec path.
 6. Examine the pull request: it has the report, and the run's screenshots are in the workflow artifacts. Merge it to publish the site.
 
+## Usage and limits
+
+Each agent call adds 1 line to `.factory/usage.jsonl` (model, agent, input and output tokens, estimated cost). This file is not in git, and it stays when you delete `runs/`.
+
+```bash
+npm run usage            # today against the limits, the last 7 days, and each model
+npm run usage -- --json
+```
+
+The intake form also shows today's usage at the top of the page.
+
+Daily limits stop a new run with agents before it starts. A run that is in progress also gets only what is left of today's limits.
+
+| Variable | Default | Limit |
+| --- | --- | --- |
+| `FACTORY_DAILY_BUDGET_USD` | `5` | Estimated cost for each day |
+| `FACTORY_DAILY_TOKEN_LIMIT` | `2000000` | Input and output tokens for each day (this works also when the price of a model is unknown) |
+| `FACTORY_DAILY_RUN_LIMIT` | `20` | Runs with agents for each day |
+
+Set a variable to `0` for no limit. Days use the time zone of your computer. Test runs with `--no-agent` and the default preview use no model and are not counted.
+
+The costs are estimates. Your Google Cloud bill is the final number. On the Google Cloud side, also do these steps:
+
+1. **Budget alert.** In the Google Cloud console, go to **Billing > Budgets & alerts** and create a budget for the project, with email alerts at 50%, 90%, and 100%. A budget only sends alerts. It does not stop usage.
+2. **Hard limit.** Go to **IAM & Admin > Quotas & System Limits**, filter for the Vertex AI API (`aiplatform.googleapis.com`), and lower the request quota for the Gemini model that you use. A quota stops requests above the limit; the factory then shows HTTP 429 errors.
+3. **Usage graphs.** Go to **Vertex AI > Dashboard**, or **APIs & Services > Vertex AI API > Metrics**, to see requests, errors, and latency.
+
 ## Approved packages
 
 The template has these packages, and the agents can use them to make the sites look good. `template/APPROVED_PACKAGES.md` tells the agents what each one is for and how to use it.
@@ -117,6 +144,7 @@ The template has these packages, and the agents can use them to make the sites l
 | `astro-icon`, `@iconify-json/lucide`, `@iconify-json/simple-icons` | UI icons and brand logos as inline SVG |
 | `motion` | Animations |
 | `chart.js` | Charts |
+| Built into Astro: `astro:transitions`, `astro:assets` | View transitions between pages, optimized images |
 
 The `approved-packages` check fails a run if `src/` imports any other package, or if `package.json`, `package-lock.json`, `astro.config.mjs`, or `APPROVED_PACKAGES.md` is different from the template.
 

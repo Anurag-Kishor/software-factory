@@ -47,6 +47,7 @@
 <main>
   <h1>Order a portfolio site</h1>
   <p class="lead">Fill in the form. The factory makes the site, tests it, and reviews it. You approve it before it goes live.</p>
+  <p id="usage" class="hint" aria-live="polite"></p>
 
   <form id="form" novalidate>
     <fieldset>
@@ -256,6 +257,7 @@ $("run").addEventListener("click", async () => {
       log.scrollTop = log.scrollHeight;
     }
     showResult(log.textContent);
+    loadUsage();
   } catch (err) {
     log.textContent += `\nError: ${err.message}`;
   } finally {
@@ -326,11 +328,26 @@ async function buildDraft() {
   }
 }
 
+async function loadUsage() {
+  try {
+    const u = await (await fetch("/api/usage")).json();
+    const t = u.today;
+    const part = (v, max, fmt) => `${fmt(v)}${max > 0 ? ` of ${fmt(max)}` : ""}`;
+    const money = (n) => `$${n.toFixed(2)}`;
+    const num = (n) => n.toLocaleString("en-US");
+    $("usage").textContent = `AI usage today: ${part(t.costUsd, u.limits.budgetUsd, money)} (estimate), ${part(t.tokens, u.limits.tokens, num)} tokens, ${part(t.runs, u.limits.runs, num)} runs.` + (u.blocked.length ? " The daily limit is reached: new AI runs are blocked." : "");
+    $("usage").style.color = u.blocked.length ? "var(--bad)" : "";
+  } catch {
+    $("usage").textContent = "";
+  }
+}
+
 $("draft").addEventListener("click", buildDraft);
 // When a preview is open, a new theme updates it.
 $("theme").addEventListener("change", () => { if (!$("draft-view").hidden) buildDraft(); });
 
 addProject();
+loadUsage();
 </script>
 </body>
 </html>

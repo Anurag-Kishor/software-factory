@@ -18,3 +18,14 @@ add a row here, and commit `package.json`, `package-lock.json`, and this file.
 | `astro-icon` with `@iconify-json/lucide` and `@iconify-json/simple-icons` | Icons. Lucide for UI icons (`lucide:mail`, `lucide:arrow-up-right`, `lucide:sun`, `lucide:moon`). Simple Icons for brand logos (`simple-icons:github`, `simple-icons:linkedin`). | `import { Icon } from "astro-icon/components";` then `<Icon name="lucide:mail" class="h-5 w-5" aria-hidden="true" />`. Give an icon-only link an `aria-label`. |
 | `motion` | Animations on scroll or on load | In a `<script>`: `import { animate, inView } from "motion";`. Respect `prefers-reduced-motion`. Do not hide content until a script runs; the checks take screenshots. |
 | `chart.js` | Charts, for example skill levels, only if the spec has the data | In a `<script>`: `import { Chart, registerables } from "chart.js"; Chart.register(...registerables);`. Give the `<canvas>` a `role="img"` and an `aria-label`. |
+
+## Built-in Astro features (no package needed)
+
+These come with `astro`. Imports that start with `astro:` are always allowed.
+
+| Feature | Use it for | How to use it |
+| --- | --- | --- |
+| View transitions (`astro:transitions`) | Animated page changes, elements that morph between pages | In `Base.astro`: `import { ClientRouter } from "astro:transitions";` and put `<ClientRouter />` in `<head>`. Give an element on 2 pages the same `transition:name="hero-title"` to morph it. Use `transition:animate="fade"` or `"slide"` for other elements. Scripts that must run after each page change: `document.addEventListener("astro:page-load", () => { ... })`. |
+| Images (`astro:assets`) | Optimized images | `import { Image } from "astro:assets";` For remote URLs, set `width` and `height` and keep `alt`. |
+| Scoped styles | CSS for 1 component | A `<style>` block in a `.astro` file applies only to that file. Use `<style is:global>` for global CSS. |
+| Client scripts | Small browser code | A `<script>` block in a `.astro` file. It is bundled, and it can import the approved packages. |
