@@ -12,7 +12,8 @@ import { join, relative } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { loadSpec, validateSpec } from "./lib/validate.mjs";
 import { createWorkspace, ROOT } from "./lib/workspace.mjs";
-import { runChecks, formatChecks } from "./lib/checks.mjs";
+import { runChecks, formatChecks, run } from "./lib/checks.mjs";
+import { rename, rm } from "node:fs/promises";
 import { RunLog } from "./lib/log.mjs";
 
 const { values, positionals } = parseArgs({
@@ -46,6 +47,7 @@ const { id, runDir, siteDir } = await createWorkspace(spec);
 const log = new RunLog(runDir, { id, spec: relative(ROOT, specPath), slug: spec.slug, agents: useAgents, maxLoops, budgetUsd });
 await log.step("validate", { ok: true, summary: "spec is valid" });
 await log.step("workspace", { ok: true, summary: relative(ROOT, siteDir) });
+console.log(`[factory] run id: ${id}`);
 
 const remaining = () => Math.max(0, budgetUsd - log.data.totals.costUsd);
 const overBudget = () => useAgents && remaining() <= 0.01;
@@ -101,17 +103,32 @@ for (loop = 1; loop <= maxLoops; loop++) {
 // 6. Result and human gate.
 const passed = checks?.ok && (!agents || review?.approved);
 const status = passed ? "awaiting-approval" : apiError ? "failed-api" : overBudget() ? "failed-budget" : "failed";
-await log.finish(status, { loops: Math.min(loop, maxLoops), review });
+// 7. Preview build: the same site with base /preview/<id>/, so that the intake
+// server can serve it at http://127.0.0.1:<port>/preview/<id>/. Made for every run
+// whose build passed, so a person can also look at a failed run.
+let preview = null;
+if (checks?.checks.find((c) => c.name === "build")?.ok) {
+  const base = `/preview/${id}/`;
+  const b = await run("npx", ["astro", "build"], { cwd: siteDir, env: { SITE_BASE: base } });
+  if (b.code === 0) {
+    await rm(join(runDir, "preview"), { recursive: true, force: true });
+    await rename(join(siteDir, "dist"), join(runDir, "preview"));
+    preview = { dir: relative(ROOT, join(runDir, "preview")), base };
+  }
+  await log.step("preview", { ok: Boolean(preview), summary: preview ? preview.dir : b.output.slice(-1000) });
+}
+await log.finish(status, { loops: Math.min(loop, maxLoops), review, preview });
 await writeFile(join(runDir, "REPORT.md"), report());
 
 if (checks && !checks.ok) console.log(`\n[factory] failed checks:\n${formatChecks(checks)}`);
 console.log(`\n[factory] status: ${status}`);
 console.log(`[factory] run log: ${relative(ROOT, join(runDir, "run.json"))}`);
 console.log(`[factory] cost: $${log.data.totals.costUsd.toFixed(4)}, agent turns: ${log.data.totals.agentTurns}, time: ${(log.data.durationMs / 1000).toFixed(1)} s`);
-if (passed) {
-  console.log(`\nHuman gate. Preview the site:\n  (cd ${relative(ROOT, siteDir)} && npx astro preview)`);
-  console.log(`Approve it:\n  npm run approve -- ${relative(ROOT, runDir)}`);
+if (preview) {
+  console.log(`[factory] preview-ready: ${id}`);
+  console.log(`\nPreview the site: start \`npm run intake\` and open http://127.0.0.1:${process.env.INTAKE_PORT || 4321}${preview.base}`);
 }
+if (passed) console.log(`Approve it:\n  npm run approve -- ${relative(ROOT, runDir)}`);
 process.exit(passed ? 0 : 1);
 
 function report() {

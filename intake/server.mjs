@@ -6,12 +6,14 @@
 //
 // The form makes a spec, the server validates it with spec/schema.json and
 // saves it as specs/<slug>.json. The person can then start a factory run from
-// the page and see its output. The server listens on 127.0.0.1 only.
+// the page and see its output. When the run ends, the page shows a link to the
+// built site at /preview/<run-id>/. The server listens on 127.0.0.1 only.
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { join } from "node:path";
+import { join, extname, resolve, sep } from "node:path";
+import { stat } from "node:fs/promises";
 import { validateSpec } from "../factory/lib/validate.mjs";
 import { ROOT } from "../factory/lib/workspace.mjs";
 
@@ -20,10 +22,45 @@ const PAGE = new URL("./index.html", import.meta.url);
 const MAX_BODY = 200_000;
 let running = null; // One factory run at a time.
 
-export function createIntakeServer({ specsDir = SPECS, runFactory = defaultRun } = {}) {
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain" };
+const RUN_ID = /^[a-z0-9-]+-\d{4}-\d{2}-\d{2}T[\dA-Z-]+$/;
+
+/** Serve runs/<id>/preview/ at /preview/<id>/. Returns false if the path is not a preview path. */
+async function servePreview(runsDir, pathname, res) {
+  const m = /^\/preview\/([^/]+)(\/.*)?$/.exec(pathname);
+  if (!m) return false;
+  const [, id, rest] = m;
+  if (!RUN_ID.test(id)) return notFound(res);
+  if (rest === undefined) {
+    res.writeHead(301, { location: `/preview/${id}/` });
+    res.end();
+    return true;
+  }
+  const root = join(runsDir, id, "preview");
+  let file = resolve(root, "." + decodeURIComponent(rest));
+  if (file !== root && !file.startsWith(root + sep)) return notFound(res);
+  try {
+    if ((await stat(file)).isDirectory()) file = join(file, "index.html");
+    const body = await readFile(file);
+    res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+    res.end(body);
+  } catch {
+    notFound(res);
+  }
+  return true;
+}
+
+function notFound(res) {
+  res.writeHead(404, { "content-type": "text/plain" });
+  res.end("not found");
+  return true;
+}
+
+export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "runs"), runFactory = defaultRun } = {}) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url, "http://localhost");
+      if (req.method === "GET" && (await servePreview(runsDir, url.pathname, res))) return;
       if (req.method === "GET" && url.pathname === "/") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         return res.end(await readFile(PAGE));
@@ -51,11 +88,21 @@ export function createIntakeServer({ specsDir = SPECS, runFactory = defaultRun }
         if (!existsSync(file)) return json(res, 404, { ok: false, errors: [`specs/${slug}.json does not exist. Save the spec first.`] });
         if (running) return json(res, 409, { ok: false, errors: ["A factory run is already in progress. Wait for it to finish."] });
         res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" });
-        running = runFactory(file, { noAgent: Boolean(noAgent) });
-        running.output.on("data", (d) => res.write(d));
+        running = runFactory(file, { noAgent: Boolean(noAgent), port: req.socket.localPort });
+        let output = "";
+        running.output.on("data", (d) => {
+          output += d;
+          res.write(d);
+        });
         const code = await running.done;
         running = null;
-        return res.end(`\n[intake] factory exit code: ${code}\n`);
+        const ready = /\[factory\] preview-ready: (\S+)/.exec(output);
+        const status = /\[factory\] status: (\S+)/.exec(output)?.[1] ?? "unknown";
+        let tail = `\n[intake] factory exit code: ${code}\n[intake] status: ${status}\n`;
+        if (ready && existsSync(join(runsDir, ready[1], "preview"))) {
+          tail += `[intake] preview: http://${req.headers.host}/preview/${ready[1]}/\n`;
+        }
+        return res.end(tail);
       }
       json(res, 404, { ok: false, errors: ["not found"] });
     } catch (err) {
@@ -65,9 +112,9 @@ export function createIntakeServer({ specsDir = SPECS, runFactory = defaultRun }
   });
 }
 
-function defaultRun(file, { noAgent }) {
+function defaultRun(file, { noAgent, port }) {
   const args = [join(ROOT, "factory/run.mjs"), file, ...(noAgent ? ["--no-agent"] : [])];
-  const child = spawn(process.execPath, args, { cwd: ROOT, env: process.env });
+  const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, INTAKE_PORT: String(port) } });
   child.stderr.pipe(child.stdout, { end: false });
   return { output: child.stdout, done: new Promise((r) => child.on("close", r)) };
 }

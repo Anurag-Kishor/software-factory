@@ -35,6 +35,9 @@
   .msg.bad { background:#fef2f2; color: var(--bad); border:1px solid #fecaca; }
   .msg.good { background:#f0fdf4; color: var(--good); border:1px solid #bbf7d0; }
   .msg ul { margin: 6px 0 0; padding-left: 20px; }
+  #result { margin-bottom: 12px; }
+  #result .msg { display:flex; flex-wrap: wrap; gap: 12px; align-items:center; justify-content: space-between; }
+  #result a.button { display:inline-block; text-decoration:none; border-radius: 6px; padding: 8px 14px; background: var(--accent); color:#fff; font-weight: 600; }
   #log { display:none; background:#0b1120; color:#e5e7eb; border-radius: 8px; padding: 14px; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 420px; overflow:auto; }
 </style>
 </head>
@@ -94,6 +97,7 @@
       <button type="button" id="run">Start the factory</button>
       <label class="check"><input type="checkbox" id="no-agent"> Test run without the AI agents (no cost)</label>
     </div>
+    <div id="result" hidden></div>
     <pre id="log" aria-live="polite"></pre>
   </div>
 </main>
@@ -219,6 +223,7 @@ $("run").addEventListener("click", async () => {
   btn.disabled = true;
   log.style.display = "block";
   log.textContent = "";
+  $("result").hidden = true;
   try {
     const res = await fetch("/api/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: savedSlug, noAgent: $("no-agent").checked }) });
     if (!res.ok) {
@@ -234,12 +239,42 @@ $("run").addEventListener("click", async () => {
       log.textContent += decoder.decode(value, { stream: true });
       log.scrollTop = log.scrollHeight;
     }
+    showResult(log.textContent);
   } catch (err) {
     log.textContent += `\nError: ${err.message}`;
   } finally {
     btn.disabled = false;
   }
 });
+
+const STATUS_TEXT = {
+  "awaiting-approval": ["good", "The site passed all checks and the review."],
+  failed: ["bad", "The run failed. The failed checks are in the output below."],
+  "failed-budget": ["bad", "The run stopped at the budget limit."],
+  "failed-api": ["bad", "The run stopped because the model API did not answer."],
+};
+
+function showResult(text) {
+  const status = /\[intake\] status: (\S+)/.exec(text)?.[1];
+  const preview = /\[intake\] preview: (http:\/\/[^\s]+)/.exec(text)?.[1];
+  const [kind, message] = STATUS_TEXT[status] ?? ["bad", `The run ended with status ${status ?? "unknown"}.`];
+  const box = document.createElement("div");
+  box.className = `msg ${kind}`;
+  const p = document.createElement("span");
+  p.textContent = preview ? `${message} ${kind === "good" ? "" : "You can still look at the site."}` : message;
+  box.appendChild(p);
+  if (preview && new URL(preview).origin === location.origin) {
+    const a = document.createElement("a");
+    a.className = "button";
+    a.href = preview;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "Open the site";
+    box.appendChild(a);
+  }
+  $("result").replaceChildren(box);
+  $("result").hidden = false;
+}
 
 addProject();
 </script>

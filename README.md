@@ -20,7 +20,7 @@ spec.json ─► 1 validate ─► 2 workspace ─► 3 code agent ─► 4 chec
 | 4. Checks | Approved packages only, build, 4 required pages, HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. A failure gives the element, its HTML, and the reason (for contrast: the colors and the ratio). The code agent can run the same checks itself (`node factory/check-site.mjs <site>`). | `factory/lib/checks.mjs` |
 | 5. Review agent | A read-only agent compares the screenshots and source with the spec. It returns structured JSON: `approved`, `defects`. | `prompts/review-agent.md` |
 | 6. Fix loop | Failed checks or blocker defects go back to the code agent. Maximum 3 loops. | `factory/run.mjs` |
-| 7. Human gate | A passed run has status `awaiting-approval`. `npm run approve` copies the site to `sites/<slug>/`. In GitHub Actions, the factory opens a pull request instead. | `factory/approve.mjs`, `.github/workflows/factory.yml` |
+| 7. Human gate | A passed run has status `awaiting-approval`. The factory also builds a preview copy in `runs/<id>/preview/`, which the intake server shows at `/preview/<id>/`. `npm run approve` copies the site to `sites/<slug>/`. In GitHub Actions, the factory opens a pull request instead. | `factory/approve.mjs`, `.github/workflows/factory.yml` |
 | 8. Deploy | On each push to `main`, every site in `sites/` is built and published to GitHub Pages at `/<repo>/<slug>/`. | `.github/workflows/deploy.yml` |
 
 Support parts:
@@ -131,7 +131,8 @@ npm run intake      # then open http://127.0.0.1:4321
 1. Fill in the form. The site address comes from your name; you can change it.
 2. Click **Save the spec**. The server validates the spec with `spec/schema.json` and saves it as `specs/<address>.json`. If an item is not valid, the page lists the items to correct.
 3. Click **Start the factory**. The page shows the run output. Select **Test run without the AI agents** for a run with no cost.
-4. If the run ends with status `awaiting-approval`, preview and approve it as the output tells you.
+4. When the run ends, click **Open the site**. The built site opens in a new tab at `http://127.0.0.1:4321/preview/<run-id>/`. The link also shows for a failed run if its build passed, so you can see what went wrong.
+5. If the status is `awaiting-approval`, approve it with `npm run approve -- runs/<run-id>`.
 
 The server listens on `127.0.0.1` only and runs one factory run at a time. It does not replace an existing spec unless you select **Replace the existing spec**.
 
