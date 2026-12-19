@@ -7,6 +7,57 @@ import { LinkChecker } from "linkinator";
 import { chromium } from "playwright";
 import { AxeBuilder } from "@axe-core/playwright";
 
+const TEMPLATE_DIR = join(new URL("../..", import.meta.url).pathname, "template");
+const PROTECTED = ["package.json", "package-lock.json", "astro.config.mjs", "APPROVED_PACKAGES.md"];
+
+/** The package name of an import, or null for relative, absolute, and astro: imports. */
+export function packageName(spec) {
+  if (/^(\.|\/|astro:|node:|data:|https?:)/.test(spec)) return null;
+  const parts = spec.split("/");
+  return spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+}
+
+/** Find imports in src/ of packages that are not in package.json. */
+export async function findUnapprovedImports(siteDir) {
+  const pkg = JSON.parse(await readFile(join(siteDir, "package.json"), "utf8"));
+  const allowed = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})]);
+  const patterns = [
+    /\bimport\s+(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/g, // import x from "p"; import "p"
+    /\bimport\(\s*["']([^"']+)["']\s*\)/g, // import("p")
+    /\bexport\s+[^"';]*?\s+from\s+["']([^"']+)["']/g, // export { x } from "p"
+    /\brequire\(\s*["']([^"']+)["']\s*\)/g, // require("p")
+    /@(?:import|plugin)\s+["']([^"']+)["']/g, // CSS @import "p"; @plugin "p"
+  ];
+  const problems = [];
+  async function walk(dir) {
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) await walk(p);
+      else if (/\.(astro|ts|tsx|js|mjs|jsx|css)$/.test(e.name)) {
+        const text = await readFile(p, "utf8");
+        for (const re of patterns) {
+          for (const m of text.matchAll(re)) {
+            const name = packageName(m[1]);
+            if (name && !allowed.has(name)) problems.push(`${relative(siteDir, p)} imports "${m[1]}": the package "${name}" is not approved (see APPROVED_PACKAGES.md)`);
+          }
+        }
+      }
+    }
+  }
+  await walk(join(siteDir, "src"));
+  return [...new Set(problems)];
+}
+
+/** Files that the agents must not change, compared with the template. */
+export async function findChangedProtectedFiles(siteDir, templateDir = TEMPLATE_DIR) {
+  const changed = [];
+  for (const f of PROTECTED) {
+    const [a, b] = await Promise.all([readFile(join(siteDir, f), "utf8").catch(() => null), readFile(join(templateDir, f), "utf8").catch(() => null)]);
+    if (a !== b) changed.push(`${f} is different from the template. Do not change it.`);
+  }
+  return changed;
+}
+
 export const VIEWPORTS = [
   { name: "mobile", width: 375, height: 812 },
   { name: "desktop", width: 1280, height: 800 },
@@ -84,6 +135,10 @@ export async function launchBrowser() {
 export async function runChecks(siteDir, { screenshotsDir }) {
   const checks = [];
   const add = (name, ok, details) => checks.push({ name, ok, details });
+
+  // 0. Approved packages and protected files. These do not stop the other checks.
+  const packageProblems = [...(await findUnapprovedImports(siteDir)), ...(await findChangedProtectedFiles(siteDir))];
+  add("approved-packages", packageProblems.length === 0, packageProblems.length ? packageProblems.join("\n") : "only approved packages are imported; protected files are unchanged");
 
   // 1. Build. The checks use base "/"; the deploy workflow sets its own base.
   const build = await run("npx", ["astro", "build"], { cwd: siteDir, env: { SITE_BASE: "/" } });

@@ -70,7 +70,12 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
     maxTurns,
     systemPrompt: { type: "preset", preset: "claude_code", append: system },
     allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash(npx astro build)", "Bash(npx astro build:*)", "Bash(npm run build)", `Bash(node ${CHECK_SCRIPT})`],
-    disallowedTools: ["WebFetch", "WebSearch", "Task"],
+    disallowedTools: [
+      "WebFetch",
+      "WebSearch",
+      "Task",
+      ...["package.json", "package-lock.json", "astro.config.mjs", "APPROVED_PACKAGES.md", "src/data/spec.json"].flatMap((f) => [`Edit(${f})`, `Write(${f})`]),
+    ],
   });
 }
 

@@ -17,7 +17,7 @@ spec.json ─► 1 validate ─► 2 workspace ─► 3 code agent ─► 4 chec
 | 1. Validate | Examines the spec against a JSON schema. A bad spec stops the run. You can make the spec with the intake form (`npm run intake`). | `spec/schema.json`, `factory/lib/validate.mjs` |
 | 2. Workspace | Copies the Astro template into `runs/<id>/site` and writes the spec into it. | `factory/lib/workspace.mjs` |
 | 3. Code agent | An AI agent (Gemini or Claude) builds the site and does the spec's `requests`. It can read and edit files in the site and run `npx astro build` only. | `factory/lib/agents.mjs`, `prompts/code-agent.md` |
-| 4. Checks | Build, 4 required pages, HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. A failure gives the element, its HTML, and the reason (for contrast: the colors and the ratio). The code agent can run the same checks itself (`node factory/check-site.mjs <site>`). | `factory/lib/checks.mjs` |
+| 4. Checks | Approved packages only, build, 4 required pages, HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. A failure gives the element, its HTML, and the reason (for contrast: the colors and the ratio). The code agent can run the same checks itself (`node factory/check-site.mjs <site>`). | `factory/lib/checks.mjs` |
 | 5. Review agent | A read-only agent compares the screenshots and source with the spec. It returns structured JSON: `approved`, `defects`. | `prompts/review-agent.md` |
 | 6. Fix loop | Failed checks or blocker defects go back to the code agent. Maximum 3 loops. | `factory/run.mjs` |
 | 7. Human gate | A passed run has status `awaiting-approval`. `npm run approve` copies the site to `sites/<slug>/`. In GitHub Actions, the factory opens a pull request instead. | `factory/approve.mjs`, `.github/workflows/factory.yml` |
@@ -27,7 +27,8 @@ Support parts:
 
 - **Run log.** Each run writes `runs/<id>/run.json` (steps, tokens, cost, time, loops, check results) and `REPORT.md`.
 - **Budget.** `--budget` (USD, default 5) limits the whole run. For Gemini, the limit applies only when you set the prices (see below).
-- **Guardrails.** Agents get only file tools for the site folder and a build command. They have no web access and cannot change `package.json`, `astro.config.mjs`, or the spec.
+- **Guardrails.** Agents get only file tools for the site folder, a build command, and the checks. They have no web access and cannot change `package.json`, `astro.config.mjs`, `APPROVED_PACKAGES.md`, or the spec.
+- **Approved packages.** Agents can use only the packages installed in the template. See below.
 - **Sandbox.** `Dockerfile` runs the factory in a new container for each run.
 
 ## Model providers
@@ -103,6 +104,22 @@ The checks start Chromium in this order: `CHROME_PATH`, Playwright's headless sh
 4. Add a spec file to `specs/` and push it.
 5. Run the **Factory run** workflow with the spec path.
 6. Examine the pull request: it has the report, and the run's screenshots are in the workflow artifacts. Merge it to publish the site.
+
+## Approved packages
+
+The template has these packages, and the agents can use them to make the sites look good. `template/APPROVED_PACKAGES.md` tells the agents what each one is for and how to use it.
+
+| Package | Use |
+| --- | --- |
+| `tailwindcss` 4, `@tailwindcss/typography` | Styles, and `prose` for long text |
+| `@fontsource-variable/inter` (default), `space-grotesk`, `playfair-display`, `jetbrains-mono` | Self-hosted fonts |
+| `astro-icon`, `@iconify-json/lucide`, `@iconify-json/simple-icons` | UI icons and brand logos as inline SVG |
+| `motion` | Animations |
+| `chart.js` | Charts |
+
+The `approved-packages` check fails a run if `src/` imports any other package, or if `package.json`, `package-lock.json`, `astro.config.mjs`, or `APPROVED_PACKAGES.md` is different from the template.
+
+To approve a new package: run `npm install <name>` in `template/`, add a row to `template/APPROVED_PACKAGES.md`, and commit the 3 files.
 
 ## Order a site with the intake form
 

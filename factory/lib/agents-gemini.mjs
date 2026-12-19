@@ -102,7 +102,7 @@ function ai() {
 const prompt = (name) => readFile(join(ROOT, "prompts", `${name}.md`), "utf8");
 
 // Files the code agent must not change (see prompts/code-agent.md).
-const READ_ONLY = new Set(["package.json", "package-lock.json", "astro.config.mjs", "src/data/spec.json"]);
+const READ_ONLY = new Set(["package.json", "package-lock.json", "astro.config.mjs", "APPROVED_PACKAGES.md", "src/data/spec.json"]);
 
 /** Resolve a path from the model and make sure it stays inside siteDir. */
 function safePath(siteDir, p) {
