@@ -1,0 +1,54 @@
+---
+import "@fontsource-variable/inter";
+import "../styles/global.css";
+import { spec, url } from "../lib";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+const { title, description = spec.tagline ?? `${spec.name}, ${spec.role}` } = Astro.props;
+const nav = [
+  { href: url(), label: "Home" },
+  { href: url("projects/"), label: "Projects" },
+  { href: url("about/"), label: "About" },
+  { href: url("contact/"), label: "Contact" },
+];
+const current = Astro.url.pathname;
+---
+<!doctype html>
+<html lang="en" data-theme={spec.theme}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <title>{`${title} | ${spec.name}`}</title>
+  </head>
+  <body class="min-h-screen bg-bg text-fg antialiased">
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:p-2">Skip to content</a>
+    <header class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 px-6 py-6">
+      <a href={url()} class="text-lg font-semibold">{spec.name}</a>
+      <nav aria-label="Main">
+        <ul class="flex gap-5 text-sm">
+          {nav.map((item) => (
+            <li>
+              <a
+                href={item.href}
+                class="hover:text-accent"
+                aria-current={current === item.href ? "page" : undefined}
+              >
+                {item.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </header>
+    <main id="main" class="mx-auto max-w-4xl px-6 pb-16">
+      <slot />
+    </main>
+    <footer class="mx-auto max-w-4xl px-6 py-8 text-sm text-muted">
+      <p>&copy; {new Date().getFullYear()} {spec.name}</p>
+    </footer>
+  </body>
+</html>

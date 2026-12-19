@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order a portfolio site</title>
+<style>
+  :root { --fg:#111827; --muted:#4b5563; --line:#d1d5db; --accent:#1d4ed8; --bg:#fff; --card:#f9fafb; --bad:#b91c1c; --good:#15803d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  .lead { margin: 0 0 28px; color: var(--muted); }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px 6px; margin: 0 0 20px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { display:block; font-weight: 500; margin-bottom: 4px; }
+  .hint { font-weight: 400; color: var(--muted); font-size: 14px; }
+  .field { margin-bottom: 14px; }
+  input, textarea, select { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--fg); }
+  textarea { min-height: 84px; resize: vertical; }
+  input:focus, textarea:focus, select:focus, button:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  .project { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 14px 2px; margin-bottom: 12px; }
+  .project-head { display:flex; justify-content: space-between; align-items:center; margin-bottom: 8px; }
+  button { font: inherit; border-radius: 6px; padding: 8px 14px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button.link { border: none; background: none; color: var(--bad); padding: 4px 6px; }
+  button:disabled { opacity: .6; cursor: progress; }
+  .actions { display:flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+  .check { display:flex; gap: 8px; align-items:center; font-weight: 400; }
+  .check input { width:auto; }
+  #messages { margin: 16px 0; }
+  .msg { border-radius: 6px; padding: 10px 14px; margin-bottom: 8px; }
+  .msg.bad { background:#fef2f2; color: var(--bad); border:1px solid #fecaca; }
+  .msg.good { background:#f0fdf4; color: var(--good); border:1px solid #bbf7d0; }
+  .msg ul { margin: 6px 0 0; padding-left: 20px; }
+  #result { margin-bottom: 12px; }
+  #result .msg { display:flex; flex-wrap: wrap; gap: 12px; align-items:center; justify-content: space-between; }
+  #result a.button { display:inline-block; text-decoration:none; border-radius: 6px; padding: 8px 14px; background: var(--accent); color:#fff; font-weight: 600; }
+  #log { display:none; background:#0b1120; color:#e5e7eb; border-radius: 8px; padding: 14px; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 420px; overflow:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Order a portfolio site</h1>
+  <p class="lead">Fill in the form. The factory makes the site, tests it, and reviews it. You approve it before it goes live.</p>
+
+  <form id="form" novalidate>
+    <fieldset>
+      <legend>About you</legend>
+      <div class="row">
+        <div class="field"><label for="name">Name</label><input id="name" required maxlength="80" autocomplete="name"></div>
+        <div class="field"><label for="role">Role</label><input id="role" required maxlength="80" placeholder="Frontend Engineer"></div>
+      </div>
+      <div class="field"><label for="tagline">Tagline <span class="hint">(optional, 160 characters or fewer)</span></label><input id="tagline" maxlength="160"></div>
+      <div class="field"><label for="bio">Bio <span class="hint">(20 to 2000 characters)</span></label><textarea id="bio" required minlength="20" maxlength="2000"></textarea></div>
+      <div class="field"><label for="avatarUrl">Photo URL <span class="hint">(optional)</span></label><input id="avatarUrl" type="url" placeholder="https://"></div>
+      <div class="field"><label for="slug">Site address <span class="hint">(lowercase letters, numbers, and hyphens; the site is published at /&lt;address&gt;/)</span></label><input id="slug" required maxlength="40" pattern="[a-z0-9]+(-[a-z0-9]+)*"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Projects</legend>
+      <div id="projects"></div>
+      <div class="actions" style="margin-bottom:14px"><button type="button" class="secondary" id="add-project">Add a project</button><span class="hint">1 to 12 projects</span></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Skills and contact</legend>
+      <div class="field"><label for="skills">Skills <span class="hint">(separate with commas)</span></label><input id="skills" required placeholder="TypeScript, React, CSS"></div>
+      <div class="row">
+        <div class="field"><label for="email">Email</label><input id="email" type="email" required autocomplete="email"></div>
+        <div class="field"><label for="github">GitHub URL <span class="hint">(optional)</span></label><input id="github" type="url" placeholder="https://github.com/"></div>
+        <div class="field"><label for="linkedin">LinkedIn URL <span class="hint">(optional)</span></label><input id="linkedin" type="url" placeholder="https://www.linkedin.com/in/"></div>
+        <div class="field"><label for="website">Website URL <span class="hint">(optional)</span></label><input id="website" type="url" placeholder="https://"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Look and changes</legend>
+      <div class="field"><label for="theme">Color theme</label>
+        <select id="theme"><option value="light">Light</option><option value="dark">Dark</option><option value="ocean">Ocean</option></select>
+      </div>
+      <div class="field"><label for="requests">Change requests <span class="hint">(optional; one on each line, maximum 5)</span></label><textarea id="requests" placeholder="Show the project tags as small pills under each project."></textarea></div>
+    </fieldset>
+
+    <div class="actions">
+      <button type="submit" id="save">Save the spec</button>
+      <label class="check"><input type="checkbox" id="overwrite"> Replace the existing spec</label>
+    </div>
+  </form>
+
+  <div id="messages" aria-live="polite"></div>
+
+  <div id="run-panel" hidden>
+    <div class="actions" style="margin-bottom:12px">
+      <button type="button" id="run">Start the factory</button>
+      <label class="check"><input type="checkbox" id="no-agent"> Test run without the AI agents (no cost)</label>
+    </div>
+    <div id="result" hidden></div>
+    <pre id="log" aria-live="polite"></pre>
+  </div>
+</main>
+
+<template id="project-template">
+  <div class="project">
+    <div class="project-head"><strong class="project-title">Project</strong><button type="button" class="link remove">Remove</button></div>
+    <div class="field"><label>Title</label><input class="p-title" required maxlength="80"></div>
+    <div class="field"><label>Description <span class="hint">(500 characters or fewer)</span></label><textarea class="p-description" required maxlength="500"></textarea></div>
+    <div class="row">
+      <div class="field"><label>Link <span class="hint">(optional)</span></label><input class="p-link" type="url" placeholder="https://"></div>
+      <div class="field"><label>Image URL <span class="hint">(optional)</span></label><input class="p-image" type="url" placeholder="https://"></div>
+    </div>
+    <div class="field"><label>Tags <span class="hint">(optional; separate with commas)</span></label><input class="p-tags"></div>
+  </div>
+</template>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const projects = $("projects");
+let slugEdited = false;
+let savedSlug = null;
+
+function slugify(s) {
+  return s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+function addProject() {
+  if (projects.children.length >= 12) return;
+  const node = $("project-template").content.firstElementChild.cloneNode(true);
+  const n = projects.children.length + 1;
+  // Give each input an id so that its label is linked to it.
+  node.querySelectorAll(".field").forEach((field, i) => {
+    const input = field.querySelector("input, textarea");
+    input.id = `project-${n}-${i}-${Date.now()}`;
+    field.querySelector("label").htmlFor = input.id;
+  });
+  node.querySelector(".remove").addEventListener("click", () => {
+    if (projects.children.length > 1) { node.remove(); renumber(); }
+  });
+  projects.appendChild(node);
+  renumber();
+}
+
+function renumber() {
+  [...projects.children].forEach((p, i) => { p.querySelector(".project-title").textContent = `Project ${i + 1}`; });
+}
+
+const list = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
+const val = (id) => $(id).value.trim();
+
+function buildSpec() {
+  const spec = {
+    slug: val("slug"),
+    name: val("name"),
+    role: val("role"),
+    bio: val("bio"),
+    projects: [...projects.children].map((p) => {
+      const project = { title: p.querySelector(".p-title").value.trim(), description: p.querySelector(".p-description").value.trim() };
+      const link = p.querySelector(".p-link").value.trim();
+      const image = p.querySelector(".p-image").value.trim();
+      const tags = list(p.querySelector(".p-tags").value);
+      if (link) project.link = link;
+      if (image) project.image = image;
+      if (tags.length) project.tags = tags;
+      return project;
+    }),
+    skills: list(val("skills")),
+    contact: { email: val("email") },
+    theme: $("theme").value,
+  };
+  if (val("tagline")) spec.tagline = val("tagline");
+  if (val("avatarUrl")) spec.avatarUrl = val("avatarUrl");
+  for (const k of ["github", "linkedin", "website"]) if (val(k)) spec.contact[k] = val(k);
+  const requests = $("requests").value.split("\n").map((x) => x.trim()).filter(Boolean);
+  if (requests.length) spec.requests = requests;
+  return spec;
+}
+
+function showMessage(kind, title, items = []) {
+  const box = document.createElement("div");
+  box.className = `msg ${kind}`;
+  const strong = document.createElement("strong");
+  strong.textContent = title;
+  box.appendChild(strong);
+  if (items.length) {
+    const ul = document.createElement("ul");
+    for (const item of items) { const li = document.createElement("li"); li.textContent = item; ul.appendChild(li); }
+    box.appendChild(ul);
+  }
+  $("messages").replaceChildren(box);
+}
+
+$("name").addEventListener("input", () => { if (!slugEdited) $("slug").value = slugify($("name").value); });
+$("slug").addEventListener("input", () => { slugEdited = true; });
+$("add-project").addEventListener("click", addProject);
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("save");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/spec", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ spec: buildSpec(), overwrite: $("overwrite").checked }) });
+    const body = await res.json();
+    if (body.ok) {
+      savedSlug = body.slug;
+      showMessage("good", `Saved as ${body.path}. You can start the factory now.`);
+      $("run-panel").hidden = false;
+    } else {
+      showMessage("bad", "Correct these items, then save again:", body.errors);
+    }
+  } catch (err) {
+    showMessage("bad", "The intake server did not answer. Make sure `npm run intake` is still running.", [err.message]);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("run").addEventListener("click", async () => {
+  if (!savedSlug) return;
+  const btn = $("run");
+  const log = $("log");
+  btn.disabled = true;
+  log.style.display = "block";
+  log.textContent = "";
+  $("result").hidden = true;
+  try {
+    const res = await fetch("/api/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: savedSlug, noAgent: $("no-agent").checked }) });
+    if (!res.ok) {
+      const body = await res.json();
+      log.textContent = body.errors.join("\n");
+      return;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      log.textContent += decoder.decode(value, { stream: true });
+      log.scrollTop = log.scrollHeight;
+    }
+    showResult(log.textContent);
+  } catch (err) {
+    log.textContent += `\nError: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+const STATUS_TEXT = {
+  "awaiting-approval": ["good", "The site passed all checks and the review."],
+  failed: ["bad", "The run failed. The failed checks are in the output below."],
+  "failed-budget": ["bad", "The run stopped at the budget limit."],
+  "failed-api": ["bad", "The run stopped because the model API did not answer."],
+};
+
+function showResult(text) {
+  const status = /\[intake\] status: (\S+)/.exec(text)?.[1];
+  const preview = /\[intake\] preview: (http:\/\/[^\s]+)/.exec(text)?.[1];
+  const [kind, message] = STATUS_TEXT[status] ?? ["bad", `The run ended with status ${status ?? "unknown"}.`];
+  const box = document.createElement("div");
+  box.className = `msg ${kind}`;
+  const p = document.createElement("span");
+  p.textContent = preview ? `${message} ${kind === "good" ? "" : "You can still look at the site."}` : message;
+  box.appendChild(p);
+  if (preview && new URL(preview).origin === location.origin) {
+    const a = document.createElement("a");
+    a.className = "button";
+    a.href = preview;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "Open the site";
+    box.appendChild(a);
+  }
+  $("result").replaceChildren(box);
+  $("result").hidden = false;
+}
+
+addProject();
+</script>
+</body>
+</html>

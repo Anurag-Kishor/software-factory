@@ -1,0 +1,14 @@
+---
+import type { Project } from "../lib";
+interface Props { project: Project }
+const { project } = Astro.props;
+---
+<article class="rounded-lg bg-card p-5">
+  {project.image && (
+    <img src={project.image} alt="" class="mb-4 aspect-video w-full rounded object-cover" loading="lazy" />
+  )}
+  <h3 class="text-lg font-semibold">
+    {project.link ? <a href={project.link} class="hover:text-accent">{project.title}</a> : project.title}
+  </h3>
+  <p class="mt-2 text-muted">{project.description}</p>
+</article>

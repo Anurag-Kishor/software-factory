@@ -1,0 +1,57 @@
+# Builds every approved site in sites/ and publishes them to GitHub Pages.
+# Each site is at https://<owner>.github.io/<repo>/<slug>/.
+name: Deploy sites
+
+on:
+  push:
+    branches: [main]
+    paths: ["sites/**", "template/package*.json", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: template/package-lock.json
+      - run: npm ci --prefix template
+      - name: Build each site
+        run: |
+          mkdir -p _site
+          REPO="${GITHUB_REPOSITORY#*/}"
+          echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Portfolios</title></head><body><h1>Portfolios</h1><ul>' > _site/index.html
+          for dir in sites/*/; do
+            [ -f "${dir}package.json" ] || continue
+            slug=$(basename "$dir")
+            ln -s "$PWD/template/node_modules" "${dir}node_modules"
+            (cd "$dir" && SITE_BASE="/${REPO}/${slug}/" npx astro build)
+            cp -r "${dir}dist" "_site/${slug}"
+            echo "<li><a href=\"./${slug}/\">${slug}</a></li>" >> _site/index.html
+          done
+          echo '</ul></body></html>' >> _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

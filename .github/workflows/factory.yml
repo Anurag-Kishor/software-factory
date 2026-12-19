@@ -1,0 +1,79 @@
+# Runs the factory with the agents on a spec in the repository.
+# If the run passes, it opens a pull request with the site. The pull request is
+# the human gate: merge it to publish the site.
+name: Factory run
+
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: "Path of the spec file, for example specs/jane-doe.json"
+        required: true
+      max_loops:
+        description: "Maximum fix loops"
+        default: "3"
+      budget:
+        description: "Budget in USD for the whole run"
+        default: "5"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            template/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix template
+      - run: npx playwright install --with-deps chromium
+
+      - name: Run the factory
+        id: factory
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          FACTORY_PROVIDER: ${{ vars.FACTORY_PROVIDER }}
+        run: |
+          node factory/run.mjs "${{ inputs.spec }}" --max-loops "${{ inputs.max_loops }}" --budget "${{ inputs.budget }}"
+          echo "run_dir=$(ls -d runs/*/ | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the run log and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-run
+          path: |
+            runs/*/run.json
+            runs/*/REPORT.md
+            runs/*/screenshots-*/
+
+      - name: Open a pull request (human gate)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_DIR="${{ steps.factory.outputs.run_dir }}"
+          SLUG=$(node -p "require('./${RUN_DIR}run.json').slug")
+          node factory/approve.mjs "$RUN_DIR"
+          BRANCH="factory/${SLUG}-${{ github.run_id }}"
+          git config user.name "software-factory[bot]"
+          git config user.email "software-factory@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add "sites/${SLUG}"
+          git commit -m "Factory: add ${SLUG} portfolio"
+          git push origin "$BRANCH"
+          gh api "repos/${{ github.repository }}/pulls" \
+            -f title="Factory: ${SLUG} portfolio" \
+            -f head="$BRANCH" -f base="${{ github.event.repository.default_branch }}" \
+            -F body=@"${RUN_DIR}REPORT.md"

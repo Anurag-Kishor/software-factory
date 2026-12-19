@@ -1,0 +1,113 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { createIntakeServer } from "./server.mjs";
+import { launchBrowser } from "../factory/lib/checks.mjs";
+
+const RUN_ID = "ada-lovelace-2026-12-19T15-00-00-000Z";
+
+async function start() {
+  const specsDir = await mkdtemp(join(tmpdir(), "intake-"));
+  const runsDir = await mkdtemp(join(tmpdir(), "intake-runs-"));
+  await mkdir(join(runsDir, RUN_ID, "preview", "about"), { recursive: true });
+  await writeFile(join(runsDir, RUN_ID, "preview", "index.html"), "<!doctype html><title>Preview home</title><h1>Preview home</h1>");
+  await writeFile(join(runsDir, RUN_ID, "preview", "about", "index.html"), "<h1>About</h1>");
+  const runs = [];
+  const runFactory = (file, opts) => {
+    runs.push({ file, opts });
+    const output = new PassThrough();
+    const done = new Promise((r) => setTimeout(() => { output.end(`[factory] run id: ${RUN_ID}\n[factory] status: awaiting-approval\n[factory] preview-ready: ${RUN_ID}\n`); r(0); }, 20));
+    return { output, done };
+  };
+  const server = createIntakeServer({ specsDir, runsDir, runFactory });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  return { url, specsDir, runs, close: () => new Promise((r) => server.close(r)) };
+}
+
+const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const example = JSON.parse(await readFile(new URL("../specs/jane-doe.json", import.meta.url), "utf8"));
+
+test("the server validates, saves, refuses to replace without permission, and starts a run", async () => {
+  const s = await start();
+  try {
+    let res = await post(`${s.url}/api/spec`, { spec: { ...example, theme: "neon" } });
+    assert.equal(res.status, 422);
+    assert.ok((await res.json()).errors.some((e) => e.includes("theme")));
+
+    res = await post(`${s.url}/api/spec`, { spec: example });
+    assert.deepEqual(await res.json(), { ok: true, path: "specs/jane-doe.json", slug: "jane-doe" });
+    assert.deepEqual(JSON.parse(await readFile(join(s.specsDir, "jane-doe.json"), "utf8")), example);
+
+    res = await post(`${s.url}/api/spec`, { spec: example });
+    assert.equal(res.status, 409);
+    res = await post(`${s.url}/api/spec`, { spec: example, overwrite: true });
+    assert.equal(res.status, 200);
+
+    res = await post(`${s.url}/api/run`, { slug: "../etc" });
+    assert.equal(res.status, 400);
+    res = await post(`${s.url}/api/run`, { slug: "nobody" });
+    assert.equal(res.status, 404);
+    res = await post(`${s.url}/api/run`, { slug: "jane-doe", noAgent: true });
+    const text = await res.text();
+    assert.match(text, /exit code: 0/);
+    assert.match(text, new RegExp(`\\[intake\\] preview: ${s.url}/preview/${RUN_ID}/`));
+    assert.equal(s.runs[0].opts.noAgent, true);
+
+    // Preview pages are served, and paths cannot leave the preview folder.
+    assert.match(await (await fetch(`${s.url}/preview/${RUN_ID}/`)).text(), /Preview home/);
+    assert.match(await (await fetch(`${s.url}/preview/${RUN_ID}/about/`)).text(), /About/);
+    assert.equal((await fetch(`${s.url}/preview/${RUN_ID}`, { redirect: "manual" })).status, 301);
+    assert.equal((await fetch(`${s.url}/preview/${RUN_ID}/..%2F..%2Fetc%2Fpasswd`)).status, 404);
+    assert.equal((await fetch(`${s.url}/preview/not-a-run/`)).status, 404);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a person can fill the form in a browser, save the spec, and start a run", { timeout: 60_000 }, async () => {
+  const s = await start();
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    await page.goto(s.url);
+    await page.getByLabel("Name", { exact: true }).fill("Ada Lovelace");
+    assert.equal(await page.getByLabel(/Site address/).inputValue(), "ada-lovelace");
+    await page.getByLabel("Role").fill("Engineer");
+    await page.getByLabel(/^Bio/).fill("I write programs for the Analytical Engine.");
+    await page.getByLabel("Title").fill("Notes on the Engine");
+    await page.getByLabel(/^Description/).fill("The first published program.");
+    await page.getByLabel(/^Tags/).fill("Math, History");
+    await page.getByLabel(/^Skills/).fill("Math, Programming");
+    await page.getByLabel("Email").fill("ada@example.com");
+    await page.getByLabel("Color theme").selectOption("dark");
+    await page.getByRole("button", { name: "Save the spec" }).click();
+    await page.getByText("Saved as specs/ada-lovelace.json").waitFor();
+
+    const spec = JSON.parse(await readFile(join(s.specsDir, "ada-lovelace.json"), "utf8"));
+    assert.equal(spec.theme, "dark");
+    assert.deepEqual(spec.projects[0].tags, ["Math", "History"]);
+    assert.deepEqual(spec.skills, ["Math", "Programming"]);
+    assert.equal(spec.tagline, undefined);
+
+    await page.getByRole("button", { name: "Start the factory" }).click();
+    await page.getByText("The site passed all checks and the review.").waitFor();
+    const link = page.getByRole("link", { name: "Open the site" });
+    assert.equal(await link.getAttribute("href"), `${s.url}/preview/${RUN_ID}/`);
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
+    await tab.getByRole("heading", { name: "Preview home" }).waitFor();
+    await tab.close();
+
+    // A bad email is reported, not saved.
+    await page.getByLabel("Email").fill("not-an-email");
+    await page.getByLabel("Replace the existing spec").check();
+    await page.getByRole("button", { name: "Save the spec" }).click();
+    await page.getByText("Correct these items").waitFor();
+  } finally {
+    await browser.close();
+    await s.close();
+  }
+});

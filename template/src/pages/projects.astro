@@ -1,0 +1,11 @@
+---
+import Base from "../layouts/Base.astro";
+import ProjectCard from "../components/ProjectCard.astro";
+import { spec } from "../lib";
+---
+<Base title="Projects">
+  <h1 class="py-8 text-3xl font-bold">Projects</h1>
+  <div class="grid gap-6 sm:grid-cols-2">
+    {spec.projects.map((p) => <ProjectCard project={p} />)}
+  </div>
+</Base>
