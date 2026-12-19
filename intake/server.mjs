@@ -14,29 +14,55 @@ import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join, extname, resolve, sep } from "node:path";
 import { stat } from "node:fs/promises";
+import { rm, rename } from "node:fs/promises";
 import { validateSpec } from "../factory/lib/validate.mjs";
-import { ROOT } from "../factory/lib/workspace.mjs";
+import { ROOT, createWorkspace } from "../factory/lib/workspace.mjs";
+import { run } from "../factory/lib/checks.mjs";
 
 const SPECS = join(ROOT, "specs");
 const PAGE = new URL("./index.html", import.meta.url);
 const MAX_BODY = 200_000;
 let running = null; // One factory run at a time.
+let drafting = null; // One draft build at a time.
+
+/**
+ * Build the template with the spec and no agents, as fast as possible (no checks),
+ * so that a person can see the default design before writing change requests.
+ * The result is served at /draft/.
+ */
+export async function buildDraft(spec, runsDir) {
+  const draftsDir = join(runsDir, "_drafts");
+  await rm(draftsDir, { recursive: true, force: true });
+  const { siteDir } = await createWorkspace(spec, draftsDir);
+  const b = await run("npx", ["astro", "build"], { cwd: siteDir, env: { SITE_BASE: "/draft/" } });
+  if (b.code !== 0) throw new Error(`the build failed:\n${b.output.slice(-2000)}`);
+  await rename(join(siteDir, "dist"), join(draftsDir, "current"));
+}
 
 const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain" };
 const RUN_ID = /^[a-z0-9-]+-\d{4}-\d{2}-\d{2}T[\dA-Z-]+$/;
 
-/** Serve runs/<id>/preview/ at /preview/<id>/. Returns false if the path is not a preview path. */
+/**
+ * Serve runs/<id>/preview/ at /preview/<id>/, and the draft build at /draft/.
+ * Returns false if the path is not one of these.
+ */
 async function servePreview(runsDir, pathname, res) {
+  let root, rest;
+  const draft = /^\/draft(\/.*)?$/.exec(pathname);
   const m = /^\/preview\/([^/]+)(\/.*)?$/.exec(pathname);
-  if (!m) return false;
-  const [, id, rest] = m;
-  if (!RUN_ID.test(id)) return notFound(res);
-  if (rest === undefined) {
-    res.writeHead(301, { location: `/preview/${id}/` });
-    res.end();
-    return true;
+  if (draft) {
+    rest = draft[1];
+    root = join(runsDir, "_drafts", "current");
+    if (rest === undefined) return redirect(res, "/draft/");
+  } else if (m) {
+    const id = m[1];
+    rest = m[2];
+    if (!RUN_ID.test(id)) return notFound(res);
+    if (rest === undefined) return redirect(res, `/preview/${id}/`);
+    root = join(runsDir, id, "preview");
+  } else {
+    return false;
   }
-  const root = join(runsDir, id, "preview");
   let file = resolve(root, "." + decodeURIComponent(rest));
   if (file !== root && !file.startsWith(root + sep)) return notFound(res);
   try {
@@ -47,6 +73,12 @@ async function servePreview(runsDir, pathname, res) {
   } catch {
     notFound(res);
   }
+  return true;
+}
+
+function redirect(res, location) {
+  res.writeHead(301, { location });
+  res.end();
   return true;
 }
 
@@ -80,6 +112,19 @@ export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "run
         await mkdir(specsDir, { recursive: true });
         await writeFile(file, JSON.stringify(spec, null, 2) + "\n");
         return json(res, 200, { ok: true, path: `specs/${spec.slug}.json`, slug: spec.slug });
+      }
+      if (req.method === "POST" && url.pathname === "/api/draft") {
+        const { spec } = await readJson(req);
+        const { ok, errors } = await validateSpec(spec);
+        if (!ok) return json(res, 422, { ok: false, errors });
+        if (drafting) return json(res, 409, { ok: false, errors: ["A preview build is already in progress. Wait a few seconds."] });
+        try {
+          drafting = buildDraft(spec, runsDir);
+          await drafting;
+        } finally {
+          drafting = null;
+        }
+        return json(res, 200, { ok: true, url: `/draft/?v=${Date.now()}` });
       }
       if (req.method === "POST" && url.pathname === "/api/run") {
         const { slug, noAgent } = await readJson(req);
