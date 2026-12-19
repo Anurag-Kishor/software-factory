@@ -36,6 +36,8 @@
   .msg.good { background:#f0fdf4; color: var(--good); border:1px solid #bbf7d0; }
   .msg ul { margin: 6px 0 0; padding-left: 20px; }
   #result { margin-bottom: 12px; }
+  #draft-frame { width: 100%; height: 560px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  #draft-messages .msg { margin-top: 10px; }
   #result .msg { display:flex; flex-wrap: wrap; gap: 12px; align-items:center; justify-content: space-between; }
   #result a.button { display:inline-block; text-decoration:none; border-radius: 6px; padding: 8px 14px; background: var(--accent); color:#fff; font-weight: 600; }
   #log { display:none; background:#0b1120; color:#e5e7eb; border-radius: 8px; padding: 14px; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 420px; overflow:auto; }
@@ -80,6 +82,20 @@
       <legend>Look and changes</legend>
       <div class="field"><label for="theme">Color theme</label>
         <select id="theme"><option value="light">Light</option><option value="dark">Dark</option><option value="ocean">Ocean</option></select>
+      </div>
+      <div class="field" id="draft-panel">
+        <div class="actions" style="margin-top:0">
+          <button type="button" class="secondary" id="draft">Preview the default site</button>
+          <span class="hint">See the design before any changes. Takes a few seconds, with no AI and no cost.</span>
+        </div>
+        <div id="draft-messages" aria-live="polite"></div>
+        <div id="draft-view" hidden>
+          <div class="actions" style="margin: 10px 0 8px">
+            <span class="hint" id="draft-status"></span>
+            <a id="draft-open" href="/draft/" target="_blank" rel="noopener">Open in a new tab</a>
+          </div>
+          <iframe id="draft-frame" title="Preview of the default site" src="about:blank"></iframe>
+        </div>
       </div>
       <div class="field"><label for="requests">Change requests <span class="hint">(optional; one on each line, maximum 5)</span></label><textarea id="requests" placeholder="Show the project tags as small pills under each project."></textarea></div>
     </fieldset>
@@ -275,6 +291,44 @@ function showResult(text) {
   $("result").replaceChildren(box);
   $("result").hidden = false;
 }
+
+async function buildDraft() {
+  const btn = $("draft");
+  btn.disabled = true;
+  btn.textContent = "Building the preview...";
+  $("draft-messages").replaceChildren();
+  try {
+    const res = await fetch("/api/draft", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ spec: buildSpec() }) });
+    const body = await res.json();
+    if (!body.ok) {
+      const box = document.createElement("div");
+      box.className = "msg bad";
+      const title = document.createElement("strong");
+      title.textContent = "Fill in these items first:";
+      const ul = document.createElement("ul");
+      for (const e of body.errors) { const li = document.createElement("li"); li.textContent = e; ul.appendChild(li); }
+      box.append(title, ul);
+      $("draft-messages").replaceChildren(box);
+      return;
+    }
+    $("draft-frame").src = body.url;
+    $("draft-open").href = body.url;
+    $("draft-status").textContent = `Default design, ${$("theme").selectedOptions[0].textContent} theme. Change the form and click the button again to update it.`;
+    $("draft-view").hidden = false;
+  } catch (err) {
+    const box = document.createElement("div");
+    box.className = "msg bad";
+    box.textContent = `The preview failed: ${err.message}`;
+    $("draft-messages").replaceChildren(box);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Preview the default site";
+  }
+}
+
+$("draft").addEventListener("click", buildDraft);
+// When a preview is open, a new theme updates it.
+$("theme").addEventListener("change", () => { if (!$("draft-view").hidden) buildDraft(); });
 
 addProject();
 </script>

@@ -111,3 +111,34 @@ test("a person can fill the form in a browser, save the spec, and start a run", 
     await s.close();
   }
 });
+
+test("the default preview builds the template from the form data", { timeout: 120_000 }, async () => {
+  const s = await start();
+  const browser = await launchBrowser();
+  try {
+    let res = await post(`${s.url}/api/draft`, { spec: { ...example, bio: "short" } });
+    assert.equal(res.status, 422);
+
+    const page = await browser.newPage();
+    await page.goto(s.url);
+    await page.getByLabel("Name", { exact: true }).fill("Grace Hopper");
+    await page.getByLabel("Role").fill("Computer Scientist");
+    await page.getByLabel(/^Bio/).fill("I worked on the first compilers and on COBOL.");
+    await page.getByLabel("Title").fill("A-0 System");
+    await page.getByLabel(/^Description/).fill("An early compiler.");
+    await page.getByLabel(/^Skills/).fill("Compilers, COBOL");
+    await page.getByLabel("Email").fill("grace@example.com");
+    await page.getByLabel("Color theme").selectOption("ocean");
+    await page.getByRole("button", { name: "Preview the default site" }).click();
+    await page.getByText(/Default design, Ocean theme/).waitFor({ timeout: 60_000 });
+    const frame = page.frameLocator("#draft-frame");
+    await frame.getByRole("heading", { name: "Grace Hopper" }).waitFor();
+    assert.equal(await frame.locator("html").getAttribute("data-theme"), "ocean");
+    // Links inside the preview stay under /draft/.
+    await frame.getByRole("link", { name: "Projects", exact: true }).click();
+    await frame.getByRole("heading", { name: "A-0 System" }).waitFor();
+  } finally {
+    await browser.close();
+    await s.close();
+  }
+});
