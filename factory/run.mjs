@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+// The factory orchestrator.
+//
+//   node factory/run.mjs <spec.json> [--no-agent] [--max-loops 3] [--budget 5]
+//
+// Pipeline: validate -> workspace -> code agent -> checks -> review agent
+//           -> fix loop (max N) -> awaiting human approval.
+// --no-agent skips both agents: the template renders the spec as it is. Use it
+// to test the pipeline without an API key.
+import { parseArgs } from "node:util";
+import { join, relative } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { loadSpec, validateSpec } from "./lib/validate.mjs";
+import { createWorkspace, ROOT } from "./lib/workspace.mjs";
+import { runChecks, formatChecks } from "./lib/checks.mjs";
+import { RunLog } from "./lib/log.mjs";
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    "no-agent": { type: "boolean", default: false },
+    "max-loops": { type: "string", default: "3" },
+    budget: { type: "string", default: "5" },
+  },
+});
+
+const specPath = positionals[0];
+if (!specPath) {
+  console.error("Usage: node factory/run.mjs <spec.json> [--no-agent] [--max-loops 3] [--budget 5]");
+  process.exit(2);
+}
+const maxLoops = Number(values["max-loops"]);
+const budgetUsd = Number(values.budget);
+const useAgents = !values["no-agent"];
+
+// 1. Intake and validation.
+const spec = await loadSpec(specPath);
+const { ok: specOk, errors } = await validateSpec(spec);
+if (!specOk) {
+  console.error(`[factory] spec rejected:\n  - ${errors.join("\n  - ")}`);
+  process.exit(1);
+}
+
+// 2. Workspace.
+const { id, runDir, siteDir } = await createWorkspace(spec);
+const log = new RunLog(runDir, { id, spec: relative(ROOT, specPath), slug: spec.slug, agents: useAgents, maxLoops, budgetUsd });
+await log.step("validate", { ok: true, summary: "spec is valid" });
+await log.step("workspace", { ok: true, summary: relative(ROOT, siteDir) });
+
+const remaining = () => Math.max(0, budgetUsd - log.data.totals.costUsd);
+const overBudget = () => useAgents && remaining() <= 0.01;
+
+// The agents are loaded only when used, so --no-agent works without the SDK set up.
+const agents = useAgents ? await import("./lib/agents.mjs") : null;
+if (agents) console.log(`[factory] model: ${agents.MODEL}`);
+
+let defects = [];
+let checkReport = "";
+let checks;
+let review = null;
+let loop = 0;
+
+for (loop = 1; loop <= maxLoops; loop++) {
+  // 3. Code agent (first loop: build; later loops: fix).
+  if (agents) {
+    const { result, usage } = await agents.runCodeAgent(siteDir, spec, { defects, checkReport, budgetUsd: remaining() * 0.7 });
+    await log.step(`code-agent#${loop}`, { ok: usage.ok, agent: usage, summary: result.result?.slice(0, 500) ?? result.subtype });
+    if (overBudget()) break;
+  }
+
+  // 4. Automated checks.
+  checks = await runChecks(siteDir, { screenshotsDir: join(runDir, `screenshots-${loop}`) });
+  checkReport = checks.ok ? "" : formatChecks(checks);
+  await log.step(`checks#${loop}`, { ok: checks.ok, checks: checks.checks, summary: checks.checks.map((c) => `${c.name}=${c.ok ? "pass" : "fail"}`).join(" ") });
+
+  if (!agents) break; // Nothing can fix a failure without the agents.
+
+  // 5. Review agent (only when the checks pass; the code agent fixes check failures first).
+  if (checks.ok) {
+    const r = await agents.runReviewAgent(siteDir, spec, { checkReport: formatChecks(checks), screenshots: checks.screenshots, budgetUsd: Math.min(1.5, remaining()) });
+    review = r.review;
+    await log.step(`review-agent#${loop}`, { ok: review.approved, agent: r.usage, review, summary: review.summary });
+    if (review.approved) break;
+    defects = review.defects;
+  } else {
+    defects = [];
+  }
+  if (overBudget()) break;
+}
+
+// 6. Result and human gate.
+const passed = checks?.ok && (!agents || review?.approved);
+const status = passed ? "awaiting-approval" : overBudget() ? "failed-budget" : "failed";
+await log.finish(status, { loops: Math.min(loop, maxLoops), review });
+await writeFile(join(runDir, "REPORT.md"), report());
+
+console.log(`\n[factory] status: ${status}`);
+console.log(`[factory] run log: ${relative(ROOT, join(runDir, "run.json"))}`);
+console.log(`[factory] cost: $${log.data.totals.costUsd.toFixed(4)}, agent turns: ${log.data.totals.agentTurns}, time: ${(log.data.durationMs / 1000).toFixed(1)} s`);
+if (passed) {
+  console.log(`\nHuman gate. Preview the site:\n  (cd ${relative(ROOT, siteDir)} && npx astro preview)`);
+  console.log(`Approve it:\n  npm run approve -- ${relative(ROOT, runDir)}`);
+}
+process.exit(passed ? 0 : 1);
+
+function report() {
+  const d = log.data;
+  const lines = [
+    `# Factory run ${d.id}`,
+    "",
+    `- Status: **${status}**`,
+    `- Spec: \`${d.spec}\``,
+    `- Agents: ${useAgents ? "on" : "off (--no-agent)"}`,
+    `- Loops: ${Math.min(loop, maxLoops)} of ${maxLoops}`,
+    `- Cost: $${d.totals.costUsd.toFixed(4)} (input ${d.totals.inputTokens} tokens, output ${d.totals.outputTokens} tokens)`,
+    `- Time: ${(d.durationMs / 1000).toFixed(1)} s`,
+    "",
+    "## Checks",
+    "",
+    ...(checks?.checks ?? []).map((c) => `- ${c.ok ? "PASS" : "FAIL"} ${c.name}: ${c.ok ? c.details : "see run.json"}`),
+  ];
+  if (review) {
+    lines.push("", "## Review", "", review.summary, "", ...review.defects.map((x) => `- [${x.severity}] ${x.page}: ${x.description}`));
+  }
+  return lines.join("\n") + "\n";
+}

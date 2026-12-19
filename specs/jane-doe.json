@@ -1,0 +1,28 @@
+{
+  "slug": "jane-doe",
+  "name": "Jane Doe",
+  "role": "Frontend Engineer",
+  "tagline": "I build fast, accessible web interfaces.",
+  "bio": "I am a frontend engineer with 6 years of experience in React, TypeScript, and design systems. I care about performance, accessibility, and clear code.",
+  "projects": [
+    {
+      "title": "Design System Kit",
+      "description": "A component library with 40 accessible components, used by 3 product teams.",
+      "link": "https://github.com/example/design-system-kit",
+      "tags": ["React", "TypeScript", "Storybook"]
+    },
+    {
+      "title": "Trail Weather",
+      "description": "A small web app that shows weather forecasts for hiking trails.",
+      "link": "https://github.com/example/trail-weather",
+      "tags": ["Astro", "API"]
+    }
+  ],
+  "skills": ["TypeScript", "React", "Astro", "CSS", "Accessibility", "Web performance"],
+  "contact": {
+    "email": "jane@example.com",
+    "github": "https://github.com/example"
+  },
+  "theme": "ocean",
+  "requests": ["Show the project tags as small pills under each project."]
+}

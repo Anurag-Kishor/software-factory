@@ -1,0 +1,145 @@
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { readdir, readFile, stat, mkdir } from "node:fs/promises";
+import { extname, join, relative } from "node:path";
+import { HtmlValidate } from "html-validate";
+import { LinkChecker } from "linkinator";
+import { chromium } from "playwright";
+import { AxeBuilder } from "@axe-core/playwright";
+
+export const VIEWPORTS = [
+  { name: "mobile", width: 375, height: 812 },
+  { name: "desktop", width: 1280, height: 800 },
+];
+
+/** Run a command and collect its output. Never throws; returns { code, output }. */
+export function run(cmd, args, { cwd, env = {}, timeoutMs = 180_000 } = {}) {
+  return new Promise((resolvePromise) => {
+    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.on("data", (d) => (output += d));
+    child.stderr.on("data", (d) => (output += d));
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolvePromise({ code, output });
+    });
+  });
+}
+
+async function listHtml(dir) {
+  const out = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...(await listHtml(p)));
+    else if (entry.name.endsWith(".html")) out.push(p);
+  }
+  return out;
+}
+
+const MIME = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon", ".json": "application/json" };
+
+/** A small static file server for dist/. Returns { url, close }. */
+export async function serve(dir) {
+  const server = createServer(async (req, res) => {
+    let p = join(dir, decodeURIComponent(new URL(req.url, "http://x").pathname));
+    try {
+      if ((await stat(p)).isDirectory()) p = join(p, "index.html");
+      const body = await readFile(p);
+      res.writeHead(200, { "content-type": MIME[extname(p)] ?? "application/octet-stream" });
+      res.end(body);
+    } catch {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("not found");
+    }
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return { url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) };
+}
+
+/**
+ * Run all automated checks on a site folder.
+ * Returns { ok, checks: [{ name, ok, details }], pages, screenshots }.
+ */
+export async function runChecks(siteDir, { screenshotsDir }) {
+  const checks = [];
+  const add = (name, ok, details) => checks.push({ name, ok, details });
+
+  // 1. Build. The checks use base "/"; the deploy workflow sets its own base.
+  const build = await run("npx", ["astro", "build"], { cwd: siteDir, env: { SITE_BASE: "/" } });
+  add("build", build.code === 0, build.code === 0 ? "astro build passed" : build.output.slice(-4000));
+  if (build.code !== 0) return { ok: false, checks, pages: [], screenshots: [] };
+
+  const dist = join(siteDir, "dist");
+  const htmlFiles = await listHtml(dist);
+  const pages = htmlFiles.map((f) => "/" + relative(dist, f).replace(/index\.html$/, "").replace(/\\/g, "/"));
+
+  // 2. Required pages.
+  const required = ["/", "/projects/", "/about/", "/contact/"];
+  const missing = required.filter((p) => !pages.includes(p));
+  add("required-pages", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : `found: ${pages.join(", ")}`);
+
+  // 3. HTML validation.
+  const validator = new HtmlValidate({ extends: ["html-validate:standard"] });
+  const htmlErrors = [];
+  for (const file of htmlFiles) {
+    const report = await validator.validateFile(file);
+    for (const r of report.results) {
+      for (const m of r.messages) htmlErrors.push(`${relative(dist, file)}:${m.line}:${m.column} ${m.ruleId}: ${m.message}`);
+    }
+  }
+  add("html-validate", htmlErrors.length === 0, htmlErrors.length ? htmlErrors.slice(0, 30).join("\n") : `${htmlFiles.length} files valid`);
+
+  // 5. Accessibility (axe) and screenshots at 2 widths.
+  const screenshots = [];
+  const a11yIssues = [];
+  await mkdir(screenshotsDir, { recursive: true });
+  const server = await serve(dist);
+
+  let browser;
+  try {
+    // 4. Internal links. Only links on the local server are checked, so the check works offline.
+    const linkResult = await new LinkChecker().check({
+      path: server.url + "/",
+      recurse: true,
+      linksToSkip: async (link) => !link.startsWith(server.url),
+    });
+    const broken = linkResult.links.filter((l) => l.state === "BROKEN");
+    const checked = linkResult.links.filter((l) => l.state === "OK").length;
+    add("internal-links", broken.length === 0, broken.length ? broken.map((l) => `${l.status} ${l.url} (from ${l.parent})`).join("\n") : `${checked} internal links checked`);
+
+    browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+    for (const vp of VIEWPORTS) {
+      const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+      const page = await context.newPage();
+      for (const path of required.filter((p) => pages.includes(p))) {
+        await page.goto(server.url + path, { waitUntil: "networkidle" });
+        const name = `${vp.name}${path === "/" ? "-home" : path.replace(/\//g, "-").replace(/-$/, "")}.png`;
+        const file = join(screenshotsDir, name);
+        await page.screenshot({ path: file, fullPage: true });
+        screenshots.push(file);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+        if (overflow) a11yIssues.push(`${vp.name} ${path}: page is wider than the viewport (horizontal scroll)`);
+        if (vp.name === "desktop") {
+          const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+          for (const v of axe.violations) {
+            if (v.impact === "serious" || v.impact === "critical") {
+              a11yIssues.push(`${path}: ${v.id} (${v.impact}) ${v.help} [${v.nodes.length} nodes]`);
+            }
+          }
+        }
+      }
+      await context.close();
+    }
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+  add("accessibility-and-layout", a11yIssues.length === 0, a11yIssues.length ? a11yIssues.join("\n") : "no serious axe violations, no horizontal scroll");
+
+  return { ok: checks.every((c) => c.ok), checks, pages, screenshots };
+}
+
+export function formatChecks(result) {
+  return result.checks.map((c) => `${c.ok ? "PASS" : "FAIL"} ${c.name}\n${c.ok ? "" : c.details + "\n"}`).join("");
+}

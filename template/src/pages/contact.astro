@@ -1,0 +1,21 @@
+---
+import Base from "../layouts/Base.astro";
+import { spec } from "../lib";
+const links = [
+  { label: "Email", href: `mailto:${spec.contact.email}`, text: spec.contact.email },
+  spec.contact.github && { label: "GitHub", href: spec.contact.github, text: spec.contact.github },
+  spec.contact.linkedin && { label: "LinkedIn", href: spec.contact.linkedin, text: spec.contact.linkedin },
+  spec.contact.website && { label: "Website", href: spec.contact.website, text: spec.contact.website },
+].filter(Boolean) as { label: string; href: string; text: string }[];
+---
+<Base title="Contact">
+  <h1 class="py-8 text-3xl font-bold">Contact</h1>
+  <dl class="space-y-4">
+    {links.map((l) => (
+      <div>
+        <dt class="text-sm text-muted">{l.label}</dt>
+        <dd><a href={l.href} class="text-accent underline">{l.text}</a></dd>
+      </div>
+    ))}
+  </dl>
+</Base>
