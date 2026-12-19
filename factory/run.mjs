@@ -63,13 +63,18 @@ let checkReport = "";
 let checks;
 let review = null;
 let loop = 0;
+let apiError = null;
 
 for (loop = 1; loop <= maxLoops; loop++) {
   // 3. Code agent (first loop: build; later loops: fix).
   if (agents) {
     const { result, usage } = await agents.runCodeAgent(siteDir, spec, { defects, checkReport, budgetUsd: remaining() * 0.7 });
-    await log.step(`code-agent#${loop}`, { ok: usage.ok, agent: usage, summary: result.result?.slice(0, 500) ?? result.subtype });
+    await log.step(`code-agent#${loop}`, { ok: usage.ok, agent: usage, summary: result.result?.slice(0, 500) || result.subtype });
     if (overBudget()) break;
+    if (String(usage.subtype).startsWith("error_api")) {
+      apiError = usage.subtype;
+      break;
+    }
   }
 
   // 4. Automated checks.
@@ -95,7 +100,7 @@ for (loop = 1; loop <= maxLoops; loop++) {
 
 // 6. Result and human gate.
 const passed = checks?.ok && (!agents || review?.approved);
-const status = passed ? "awaiting-approval" : overBudget() ? "failed-budget" : "failed";
+const status = passed ? "awaiting-approval" : apiError ? "failed-api" : overBudget() ? "failed-budget" : "failed";
 await log.finish(status, { loops: Math.min(loop, maxLoops), review });
 await writeFile(join(runDir, "REPORT.md"), report());
 

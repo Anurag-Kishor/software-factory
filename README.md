@@ -42,6 +42,7 @@ The factory can use Gemini or Claude for the 2 agents.
 | Change the model | `GEMINI_MODEL` | `CLAUDE_MODEL` |
 | Agent loop | A small tool loop in `factory/lib/agents-gemini.mjs` with 6 tools: `list_files`, `read_file`, `write_file`, `edit_file`, `run_build`, `run_checks` | The Claude Agent SDK, with an allow-list of its built-in tools |
 | Review | 1 request with the screenshots as images and JSON output | An agent that opens the screenshots, with JSON output |
+| Time limit | Each request: `GEMINI_TIMEOUT_MS` (default 180000). A time-out, HTTP 429, or 5xx is retried 2 times, and each retry shows in the output. | Handled by the SDK |
 | Cost in the run log | Built-in list prices for `gemini-2.5-pro` and `gemini-2.5-flash`. For other models, or to correct the prices, set `GEMINI_PRICE_INPUT_PER_MTOK` and `GEMINI_PRICE_OUTPUT_PER_MTOK` (USD for 1M tokens) | From the SDK |
 
 If `FACTORY_PROVIDER` is not set, the factory uses Gemini when `GEMINI_API_KEY` or `GOOGLE_CLOUD_PROJECT` is set, and Claude in all other cases. Set `FACTORY_PROVIDER=gemini` or `FACTORY_PROVIDER=claude` to choose.

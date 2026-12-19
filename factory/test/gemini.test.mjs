@@ -87,3 +87,20 @@ test("Gemini cost uses the price table, and env prices win", async () => {
   assert.equal(prices({ GEMINI_PRICE_INPUT_PER_MTOK: "2", GEMINI_PRICE_OUTPUT_PER_MTOK: "12" }, "gemini-2.5-pro").input, 2);
   assert.equal(prices({}, "gemini-9-pro").source, "unknown");
 });
+
+test("Gemini requests time out, retry on 429, and stop on a 400", async () => {
+  const { generate } = await import("../lib/agents-gemini.mjs");
+  const noSleep = async () => {};
+  let calls = 0;
+  setClient({ models: { generateContent: ({ config }) => new Promise((resolve, reject) => {
+    calls++;
+    if (calls === 1) config.abortSignal.addEventListener("abort", () => reject(new Error("aborted")));
+    else if (calls === 2) reject(Object.assign(new Error("quota"), { name: "ApiError", status: 429 }));
+    else resolve({ text: "ok" });
+  }) } });
+  assert.equal((await generate("t", { model: "m", contents: [] }, { timeoutMs: 20, sleep: noSleep })).text, "ok");
+  assert.equal(calls, 3);
+
+  setClient({ models: { generateContent: async () => { throw Object.assign(new Error("bad request"), { name: "ApiError", status: 400 }); } } });
+  await assert.rejects(generate("t", { model: "m", contents: [] }, { sleep: noSleep }), /failed after 1 attempt\(s\) \(400: bad request\)/);
+});

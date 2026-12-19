@@ -95,8 +95,39 @@ export function setClient(c) {
 }
 function ai() {
   if (client) return client;
-  client = new GoogleGenAI(clientOptions());
+  // The factory retries by itself (see generate()), so that each retry shows in the log.
+  client = new GoogleGenAI({ ...clientOptions(), httpOptions: { retryOptions: { attempts: 1 } } });
   return client;
+}
+
+const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS || 180_000);
+const ATTEMPTS = 3;
+
+/**
+ * generateContent with a time limit and up to 3 attempts. Retries on a time-out,
+ * a network error, HTTP 429 (rate limit or quota) and 5xx. Each failure is logged.
+ */
+export async function generate(label, request, { timeoutMs = TIMEOUT_MS, attempts = ATTEMPTS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await ai().models.generateContent({ ...request, config: { ...request.config, abortSignal: controller.signal } });
+    } catch (err) {
+      const timedOut = controller.signal.aborted;
+      const status = err?.status;
+      const retry = timedOut || status === 429 || (status >= 500 && status < 600) || (!status && err?.name !== "ApiError");
+      const why = timedOut ? `no answer in ${Math.round(timeoutMs / 1000)} s` : `${status ?? "network error"}: ${String(err?.message ?? err).split("\n")[0].slice(0, 200)}`;
+      if (!retry || attempt >= attempts) {
+        throw new Error(`${label}: Gemini request failed after ${attempt} attempt(s) (${why})`);
+      }
+      const wait = Math.min(60_000, 5_000 * 2 ** (attempt - 1));
+      console.log(`[${label}] attempt ${attempt} failed (${why}); retry in ${wait / 1000} s`);
+      await sleep(wait);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }
 
 const prompt = (name) => readFile(join(ROOT, "prompts", `${name}.md`), "utf8");
@@ -230,11 +261,18 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
     usage.turns++;
     const t0 = Date.now();
     console.log(`[code-agent] turn ${usage.turns}: waiting for ${model()}...`);
-    const response = await ai().models.generateContent({
-      model: model(),
-      contents,
-      config: { systemInstruction: system, tools: [{ functionDeclarations: TOOLS }] },
-    });
+    let response;
+    try {
+      response = await generate("code-agent", {
+        model: model(),
+        contents,
+        config: { systemInstruction: system, tools: [{ functionDeclarations: TOOLS }] },
+      });
+    } catch (err) {
+      console.log(`[code-agent] ${err.message}`);
+      usage.subtype = `error_api: ${err.message}`;
+      break;
+    }
     addUsage(usage, response.usageMetadata);
     console.log(`[code-agent] turn ${usage.turns}: answer in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     const content = response.candidates?.[0]?.content;
@@ -297,7 +335,7 @@ export async function runReviewAgent(siteDir, spec, { checkReport, screenshots }
   let review = null;
   console.log(`[review-agent] waiting for ${model()} (${screenshots.length} screenshots)...`);
   try {
-    const response = await ai().models.generateContent({
+    const response = await generate("review-agent", {
       model: model(),
       contents: [{ role: "user", parts }],
       config: {
