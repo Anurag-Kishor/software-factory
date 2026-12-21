@@ -1,0 +1,32 @@
+{
+  "slug": "anurag-kakkan",
+  "name": "Anurag Kakkan",
+  "role": "AI Engineer",
+  "bio": "A curious mind with a creative eye. I turn ideas into experiences, embrace the unconventional, and believe the best work happens when curiosity meets intention. Always creating, always evolving.",
+  "projects": [
+    {
+      "title": "Forma — Digital Experience",
+      "description": "Forma is a contemporary digital platform designed to simplify the way people discover and interact with everyday products. The project focuses on creating an intuitive, visually engaging, and seamless user experience.",
+      "link": "https://google.com",
+      "tags": [
+        "design",
+        "fancy"
+      ]
+    }
+  ],
+  "skills": [
+    "AI",
+    "LLM",
+    "Voice AI",
+    "GCP",
+    "AWS"
+  ],
+  "contact": {
+    "email": "anuragkakkan2014@gmail.com",
+    "github": "https://github.com/Anurag-Kishor/"
+  },
+  "theme": "dark",
+  "requests": [
+    "Make the background black"
+  ]
+}

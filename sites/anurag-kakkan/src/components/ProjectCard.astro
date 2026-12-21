@@ -1,0 +1,36 @@
+---
+import type { Project } from "../lib";
+interface Props {
+  project: Project;
+  class?: string;
+}
+const { project, class: className } = Astro.props;
+---
+<article class:list={["group relative overflow-hidden rounded-3xl border border-fg/10 bg-card p-6", className]}>
+  <div class="pointer-events-none absolute -inset-px rounded-3xl opacity-0 transition-opacity duration-300 group-hover:opacity-100" style="background: radial-gradient(300px at var(--x, 100px) var(--y, 100px), theme(colors.accent / 15%), transparent 80%)"></div>
+  {project.image && (
+    <img src={project.image} alt="" class="mb-4 aspect-video w-full rounded object-cover" loading="lazy" />
+  )}
+  <h3 class="text-lg font-semibold">
+    {project.link ? <a href={project.link} class="hover:text-accent">{project.title}</a> : project.title}
+  </h3>
+  <p class="mt-2 text-muted">{project.description}</p>
+  {project.tags && (
+    <div class="mt-4 flex flex-wrap gap-2">
+      {project.tags.map(tag => <span class="rounded-full bg-accent/10 px-3 py-1 text-xs font-mono text-accent" style="font-family: 'JetBrains Mono Variable';">{tag}</span>)}
+    </div>
+  )}
+</article>
+
+<script>
+  const cards = document.querySelectorAll(".group");
+  cards.forEach((card) => {
+    card.addEventListener("mousemove", (e) => {
+      const rect = card.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      card.style.setProperty("--x", `${x}px`);
+      card.style.setProperty("--y", `${y}px`);
+    });
+  });
+</script>

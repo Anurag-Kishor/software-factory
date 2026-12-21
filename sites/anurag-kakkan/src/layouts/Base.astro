@@ -1,0 +1,69 @@
+---
+
+import "@fontsource-variable/inter";
+import "@fontsource-variable/playfair-display";
+import "@fontsource-variable/jetbrains-mono";
+import "../styles/global.css";
+import { spec, url } from "../lib";
+import { ClientRouter } from "astro:transitions";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+const { title, description = spec.tagline ?? `${spec.name}, ${spec.role}` } = Astro.props;
+const nav = [
+  { href: url(), label: "Home" },
+  { href: url("projects/"), label: "Projects" },
+  { href: url("about/"), label: "About" },
+  { href: url("contact/"), label: "Contact" },
+];
+const current = Astro.url.pathname;
+---
+<!doctype html>
+<html lang="en" data-theme={spec.theme}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <title>{`${title} | ${spec.name}`}</title>
+    <ClientRouter />
+  </head>
+  <body class="min-h-screen bg-bg text-fg antialiased">
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:p-2">Skip to content</a>
+    <header class="sticky top-0 z-50 py-6 supports-[backdrop-filter]:bg-bg/60 supports-[backdrop-filter]:backdrop-blur-xl">
+      <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 px-6">
+        <a href={url()} class="text-lg font-semibold">{spec.name}</a>
+        <nav aria-label="Main">
+          <ul class="flex gap-4 text-sm">
+            {nav.map((item) => (
+              <li class="relative">
+                <a
+                  href={item.href}
+                  class:list={[
+                    "hover:text-accent",
+                    { "text-accent": current === item.href },
+                  ]}
+                >
+                  {item.label}
+                </a>
+                {current === item.href && (
+                  <span
+                    class="absolute -bottom-1 left-0 h-0.5 w-full bg-accent"
+                    transition:name="nav-underline"
+                  ></span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </div>
+    </header>
+    <main id="main" class="mx-auto max-w-4xl px-6 pb-16">
+      <slot />
+    </main>
+    <footer class="mx-auto max-w-4xl px-6 py-8 text-sm text-muted">
+      <p>&copy; {new Date().getFullYear()} {spec.name}</p>
+    </footer>
+  </body>
+</html>

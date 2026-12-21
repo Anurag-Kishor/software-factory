@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-card: var(--card);
+}
+
+:root,
+[data-theme="light"] {
+  --bg: #ffffff;
+  --fg: #111827;
+  --muted: #4b5563;
+  --accent: #1d4ed8;
+  --card: #f3f4f6;
+}
+
+[data-theme="dark"] {
+  --bg: #000000;
+  --fg: #f9fafb;
+  --muted: #cbd5e1;
+  --accent: #93c5fd;
+  --card: #1e293b;
+}
+
+[data-theme="ocean"] {
+  --bg: #f0f9ff;
+  --fg: #0c4a6e;
+  --muted: #155e75;
+  --accent: #0e7490;
+  --card: #e0f2fe;
+}

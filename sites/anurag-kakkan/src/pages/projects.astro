@@ -1,0 +1,37 @@
+---
+import Base from "../layouts/Base.astro";
+import ProjectCard from "../components/ProjectCard.astro";
+import { spec } from "../lib";
+
+const [first, ...rest] = spec.projects;
+---
+<Base title="Projects">
+  <h1 class="py-8 text-3xl font-bold" transition:name="page-title">Projects</h1>
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-6">
+    {first && <ProjectCard project={first} class="sm:col-span-2 sm:row-span-2" data-animate-in />}
+    {rest.map((p, i) => <ProjectCard project={p} data-animate-in data-animate-delay={60 * (i + 1)} />)}
+  </div>
+</Base>
+
+<script>
+  import { animate, inView } from "motion";
+
+  const prefersReducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+  );
+
+  if (!prefersReducedMotion.matches) {
+    inView(
+      "[data-animate-in]",
+      (info) => {
+        const delay = Number(info.target.getAttribute("data-animate-delay") ?? 0);
+        animate(
+          info.target,
+          { opacity: [0, 1], transform: ["translateY(20px)", "none"] },
+          { duration: 0.8, delay: delay/1000, easing: [0.17, 0.55, 0.55, 1] }
+        );
+      },
+      { margin: "-100px 0px" }
+    );
+  }
+</script>
