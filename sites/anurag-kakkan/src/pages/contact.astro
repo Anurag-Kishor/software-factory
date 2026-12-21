@@ -1,0 +1,27 @@
+---
+import { Icon } from "astro-icon/components";
+import Base from "../layouts/Base.astro";
+import { spec } from "../lib";
+const links = [
+  { label: "Email", icon: "lucide:mail", href: `mailto:${spec.contact.email}`, text: spec.contact.email },
+  spec.contact.github && { label: "GitHub", icon: "simple-icons:github", href: spec.contact.github, text: spec.contact.github },
+  spec.contact.linkedin && { label: "LinkedIn", icon: "lucide:linkedin", href: spec.contact.linkedin, text: spec.contact.linkedin },
+  spec.contact.website && { label: "Website", icon: "lucide:globe", href: spec.contact.website, text: spec.contact.website },
+].filter(Boolean) as { label: string; icon: string; href: string; text: string }[];
+---
+<Base title="Contact">
+  <h1 class="py-8 text-3xl font-bold" transition:name="page-title">Contact</h1>
+  <dl class="space-y-4">
+    {links.map((l) => (
+      <div>
+        <dt class="text-sm text-muted">{l.label}</dt>
+        <dd>
+          <a href={l.href} class="inline-flex items-center gap-2 text-accent underline">
+            <Icon name={l.icon} aria-hidden="true" class="h-5 w-5" />
+            {l.text}
+          </a>
+        </dd>
+      </div>
+    ))}
+  </dl>
+</Base>

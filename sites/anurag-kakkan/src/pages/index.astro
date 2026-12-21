@@ -1,0 +1,139 @@
+
+---
+import Base from "../layouts/Base.astro";
+import ProjectCard from "../components/ProjectCard.astro";
+import { spec, url } from "../lib";
+const featured = spec.projects.slice(0, 2);
+---
+<Base title="Home">
+  <section class="relative py-12 text-center overflow-hidden">
+    
+    <p
+      class="font-mono uppercase text-accent"
+      style="font-family: 'JetBrains Mono Variable';"
+      data-animate-in
+    >
+      {spec.role}
+    </p>
+      <h1
+        class="text-[clamp(3rem,9vw,7rem)] font-bold leading-tight tracking-tighter"
+        style="font-family: 'Playfair Display Variable';"
+        data-animate-in
+        data-animate-delay="60"
+        
+      >
+        {spec.name}
+      </h1>
+    {spec.bio && <p class="mt-4 max-w-2xl mx-auto text-lg text-muted" data-animate-in data-animate-delay="120">{spec.bio}</p>}
+    <div class="mt-8" data-animate-in data-animate-delay="180">
+        <a href={url("contact/")} class="inline-block rounded bg-accent px-5 py-2 font-medium text-bg">Contact me</a>
+    </div>
+  </section>
+
+  {spec.skills?.length && (
+    <section class="py-12" aria-labelledby="skills-title">
+      <h2 id="skills-title" class="sr-only">Skills</h2>
+      <div class="skills-marquee overflow-hidden">
+        <ul class="flex gap-4">
+          {spec.skills.map(skill => <li class="shrink-0 rounded-full border border-fg/20 px-4 py-1 font-mono text-sm" style="font-family: 'JetBrains Mono Variable';">{skill}</li>)}
+          {/* Duplicated for infinite scroll */}
+          {spec.skills.map(skill => <li class="shrink-0 rounded-full border border-fg/20 px-4 py-1 font-mono text-sm motion-duplicate" style="font-family: 'JetBrains Mono Variable';" aria-hidden="true">{skill}</li>)}
+        </ul>
+      </div>
+    </section>
+  )}
+
+  <section aria-labelledby="featured" class="pt-12 pb-24 sm:py-12">
+    <h2 id="featured" class="mb-4 text-2xl font-semibold">Featured projects</h2>
+    <div class="grid gap-6 sm:grid-cols-2">
+      {featured.map((p) => <ProjectCard project={p} />)}
+    </div>
+    <a href={url("projects/")} class="mt-6 inline-block text-accent underline">All projects</a>
+  </section>
+</Base>
+
+<style>
+  section:first-of-type::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: -1;
+    transform: translate(-50%, -50%);
+    width: 50rem;
+    height: 50rem;
+    background: radial-gradient(ellipse at center, hsl(var(--accent-hsl)/0.15), transparent 60%);
+    pointer-events: none;
+  }
+
+  .skills-marquee {
+    -webkit-mask-image: linear-gradient(to right, transparent, white 20%, white 80%, transparent);
+    mask-image: linear-gradient(to right, transparent, white 20%, white 80%, transparent);
+  }
+
+  .skills-marquee ul {
+    animation: scroll 20s linear infinite;
+  }
+  .skills-marquee:hover ul {
+    animation-play-state: paused;
+  }
+  @keyframes scroll {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skills-marquee ul {
+      animation: none;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .skills-marquee ul li:last-child {
+        margin-right: 0;
+    }
+    .skills-marquee .motion-duplicate {
+      display: none;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .skills-marquee {
+        -webkit-mask-image: none;
+        mask-image: none;
+    }
+    .skills-marquee ul {
+      animation: none;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .skills-marquee .motion-duplicate {
+      display: none;
+    }
+  }
+</style>
+
+<script>
+  import { animate, inView } from "motion";
+
+  const prefersReducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+  );
+
+  if (!prefersReducedMotion.matches) {
+    inView(
+      "[data-animate-in]",
+      (info) => {
+        const delay = Number(info.target.getAttribute("data-animate-delay") ?? 0);
+        animate(
+          info.target,
+          { opacity: [0, 1], transform: ["translateY(20px)", "none"] },
+          { duration: 0.8, delay: delay/1000, easing: [0.17, 0.55, 0.55, 1] }
+        );
+      },
+      { margin: "-100px 0px" }
+    );
+  }
+</script>
