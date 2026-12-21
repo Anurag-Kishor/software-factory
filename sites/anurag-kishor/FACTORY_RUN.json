@@ -1,0 +1,15 @@
+{
+  "id": "anurag-kishor-2026-12-21T12-55-03-000Z",
+  "approvedAt": "2026-12-21T12:57:13.287Z",
+  "totals": {
+    "costUsd": 0.1082575,
+    "inputTokens": 37862,
+    "outputTokens": 6093,
+    "agentTurns": 10
+  },
+  "loops": 1,
+  "editOf": null,
+  "requestsHistory": [
+    "Make background light red"
+  ]
+}

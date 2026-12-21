@@ -1,0 +1,22 @@
+---
+import Base from "../layouts/Base.astro";
+import ProjectCard from "../components/ProjectCard.astro";
+import { spec, url } from "../lib";
+const featured = spec.projects.slice(0, 2);
+---
+<Base title="Home">
+  <section class="py-12">
+    {spec.avatarUrl && <img src={spec.avatarUrl} alt={`Photo of ${spec.name}`} class="mb-6 h-24 w-24 rounded-full object-cover" />}
+    <h1 class="text-4xl font-bold">{spec.name}</h1>
+    <p class="mt-2 text-xl text-accent">{spec.role}</p>
+    {spec.tagline && <p class="mt-4 max-w-2xl text-lg text-muted">{spec.tagline}</p>}
+    <a href={url("contact/")} class="mt-8 inline-block rounded bg-accent px-5 py-2 font-medium text-bg">Contact me</a>
+  </section>
+  <section aria-labelledby="featured">
+    <h2 id="featured" class="mb-4 text-2xl font-semibold">Featured projects</h2>
+    <div class="grid gap-6 sm:grid-cols-2">
+      {featured.map((p) => <ProjectCard project={p} />)}
+    </div>
+    <a href={url("projects/")} class="mt-6 inline-block text-accent underline">All projects</a>
+  </section>
+</Base>
