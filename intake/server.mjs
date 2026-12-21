@@ -14,6 +14,7 @@ import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { PassThrough } from "node:stream";
 import { join, extname, resolve, sep } from "node:path";
 import { stat } from "node:fs/promises";
 import { rm, rename } from "node:fs/promises";
@@ -215,11 +216,17 @@ export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "run
   });
 }
 
-function defaultRun(file, { noAgent, port, from }) {
+export function defaultRun(file, { noAgent, port, from }) {
   const args = [join(ROOT, "factory/run.mjs"), file, ...(noAgent ? ["--no-agent"] : []), ...(from ? ["--from", from] : [])];
   const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, INTAKE_PORT: String(port) } });
-  child.stderr.pipe(child.stdout, { end: false });
-  return { output: child.stdout, done: new Promise((r) => child.on("close", r)) };
+  // stdout and stderr in one stream, so that the page also shows error messages.
+  const output = new PassThrough();
+  let open = 2;
+  for (const s of [child.stdout, child.stderr]) {
+    s.pipe(output, { end: false });
+    s.on("end", () => --open === 0 && output.end());
+  }
+  return { output, done: new Promise((r) => child.on("close", r)) };
 }
 
 function defaultApprove(runDir) {

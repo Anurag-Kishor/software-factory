@@ -4,7 +4,7 @@ import { mkdtemp, readFile, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { createIntakeServer } from "./server.mjs";
+import { createIntakeServer, defaultRun } from "./server.mjs";
 import { spawnSync } from "node:child_process";
 import { createWorkspace } from "../factory/lib/workspace.mjs";
 import { launchBrowser } from "../factory/lib/checks.mjs";
@@ -225,4 +225,14 @@ test("a person can load an existing portfolio, edit it, and see the changes", { 
     await browser.close();
     await s.close();
   }
+});
+
+test("the run output on the page also has the factory's error messages", async () => {
+  const r = defaultRun("specs/no-such-spec.json", { noAgent: true, port: 4321 });
+  let output = "";
+  r.output.on("data", (d) => (output += d));
+  const code = await r.done;
+  await new Promise((done) => (r.output.readableEnded ? done() : r.output.on("end", done)));
+  assert.notEqual(code, 0);
+  assert.match(output, /no-such-spec\.json/);
 });
