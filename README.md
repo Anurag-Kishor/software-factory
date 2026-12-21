@@ -178,7 +178,7 @@ The factory can change a site that it made before, not only make new sites. An e
 
 In the intake form:
 
-1. In **Start from**, select the portfolio. The list has each approved site in `sites/`, and the newest run of each portfolio whose build passed (also a failed run).
+1. In **Start from**, select the portfolio. The list has each approved site in `sites/`, and every run whose build passed (also a failed run), newest first.
 2. The form shows the data of that site, and the earlier change requests. The preview shows the current site.
 3. Change the data, or write new change requests. Then save the spec and start the factory.
 4. The factory makes a new run from that site. The existing site does not change until you approve the new run.
