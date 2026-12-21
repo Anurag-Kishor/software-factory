@@ -22,6 +22,9 @@ if (run.status !== "awaiting-approval") {
 }
 
 const target = join(ROOT, "sites", run.slug);
+// CHANGELOG.md keeps the changes of every approved run, newest first.
+const oldLog = await readFile(join(target, "CHANGELOG.md"), "utf8").catch(() => "");
+const changes = await readFile(join(runDir, "CHANGES.md"), "utf8").catch(() => `# Changes in run ${run.id}\n\n(no CHANGES.md)\n`);
 await rm(target, { recursive: true, force: true });
 await cp(join(runDir, "site"), target, {
   recursive: true,
@@ -31,7 +34,15 @@ await cp(join(runDir, "site"), target, {
 run.status = "approved";
 run.approvedAt = new Date().toISOString();
 await writeFile(logFile, JSON.stringify(run, null, 2) + "\n");
-await writeFile(join(target, "FACTORY_RUN.json"), JSON.stringify({ id: run.id, approvedAt: run.approvedAt, totals: run.totals, loops: run.loops }, null, 2) + "\n");
+await writeFile(join(target, "FACTORY_RUN.json"), JSON.stringify({ id: run.id, approvedAt: run.approvedAt, totals: run.totals, loops: run.loops, editOf: run.editOf ?? null, requestsHistory: run.requestsHistory ?? JSON.parse(await readFile(join(runDir, "site/src/data/spec.json"), "utf8")).requests ?? [] }, null, 2) + "\n");
 
+// One level down for each heading, so that each run is a "##" section of the log.
+const entry = changes
+  .replace(/^### /gm, "#### ")
+  .replace(/^## /gm, "### ")
+  .replace("- Status: **awaiting-approval**", "- Status: **approved**")
+  .replace(/^# Changes in run (.*)$/m, `## ${run.approvedAt.slice(0, 10)}: run $1`);
+const header = `# Change log of ${run.slug}\n\nEach approved run, newest first. The line changes of a run are in runs/<run id>/changes.diff and in the git history of this folder.\n\n`;
+await writeFile(join(target, "CHANGELOG.md"), header + entry + (oldLog ? "\n" + oldLog.slice(oldLog.indexOf("\n## ") + 1) : ""));
 console.log(`Approved. Site source is in ${relative(ROOT, target)}/`);
 console.log(`Next: git add ${relative(ROOT, target)} && git commit -m "Add ${run.slug} portfolio" && git push`);

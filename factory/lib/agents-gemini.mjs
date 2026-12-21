@@ -10,6 +10,7 @@ import { ROOT } from "./workspace.mjs";
 import { REVIEW_SCHEMA } from "./review-schema.mjs";
 import { tmpdir } from "node:os";
 import { run, runChecks, formatChecks } from "./checks.mjs";
+import { editTask, editReviewNote } from "./edit-task.mjs";
 
 // Two ways to reach Gemini:
 //   1. Gemini API with an API key:   GEMINI_API_KEY
@@ -246,14 +247,16 @@ const newUsage = () => ({ ok: false, subtype: "", costUsd: 0, inputTokens: 0, ou
  * Code agent: a tool loop. Stops when the model answers with no tool call,
  * at maxTurns, or when the cost passes budgetUsd (only if prices are set).
  */
-export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = "", budgetUsd = 2, tokenBudget = Infinity, maxTurns = 40 } = {}) {
+export async function runCodeAgent(siteDir, spec, { edit = null, defects = [], checkReport = "", budgetUsd = 2, tokenBudget = Infinity, maxTurns = 40 } = {}) {
   const started = Date.now();
   const usage = newUsage();
   const system = await prompt("code-agent");
   const today = `Today is ${new Date().toISOString().slice(0, 10)}.`;
   const task = defects.length || checkReport
     ? `Fix these problems in the site. Keep all other work.\n\nFailed checks:\n${checkReport || "(none)"}\n\nReview defects:\n${defects.map((d, i) => `${i + 1}. [${d.severity}] ${d.page}: ${d.description} Fix: ${d.fix}`).join("\n") || "(none)"}`
-    : `Build the portfolio site for this specification:\n\n${JSON.stringify(spec, null, 2)}`;
+    : edit
+      ? editTask(spec, edit)
+      : `Build the portfolio site for this specification:\n\n${JSON.stringify(spec, null, 2)}`;
   const contents = [{ role: "user", parts: [{ text: `${today} ${task}\n\nUse the tools to read and change files. Use run_build to build. Before you finish, run run_checks and fix every FAIL.` }] }];
   let finalText = "";
   usage.subtype = "error_max_turns";
@@ -320,7 +323,7 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
  * Review agent: one request with the spec, the check report, the screenshots
  * (as images) and the site source. Gemini answers with JSON in REVIEW_SCHEMA.
  */
-export async function runReviewAgent(siteDir, spec, { checkReport, screenshots }) {
+export async function runReviewAgent(siteDir, spec, { edit = null, checkReport, screenshots }) {
   const started = Date.now();
   const usage = newUsage();
   usage.turns = 1;
@@ -331,7 +334,7 @@ export async function runReviewAgent(siteDir, spec, { checkReport, screenshots }
   for (const f of sourceFiles) source.push(`--- ${f} ---\n${await readFile(join(siteDir, f), "utf8")}`);
 
   const parts = [
-    { text: `Today is ${new Date().toISOString().slice(0, 10)}. Do not report a date or year as wrong only because it is later than you expect.\n\nSpecification:\n${JSON.stringify(spec, null, 2)}\n\nAutomated check report:\n${checkReport}\n\nSite source:\n${source.join("\n\n")}\n\nThe screenshots follow. Each one comes after its name.` },
+    { text: `Today is ${new Date().toISOString().slice(0, 10)}. Do not report a date or year as wrong only because it is later than you expect.\n\n${editReviewNote(edit)}Specification:\n${JSON.stringify(spec, null, 2)}\n\nAutomated check report:\n${checkReport}\n\nSite source:\n${source.join("\n\n")}\n\nThe screenshots follow. Each one comes after its name.` },
   ];
   for (const shot of screenshots) {
     parts.push({ text: `Screenshot: ${basename(shot)}` });

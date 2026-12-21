@@ -165,6 +165,35 @@ npm run intake      # then open http://127.0.0.1:4321
 
 The server listens on `127.0.0.1` only and runs one factory run at a time. It does not replace an existing spec unless you select **Replace the existing spec**.
 
+## Edit an existing portfolio
+
+The factory can change a site that it made before, not only make new sites. An edit starts from the existing site, not from the template, so the design and the earlier changes stay.
+
+In the intake form:
+
+1. In **Start from**, select the portfolio. The list has each approved site in `sites/`, and the newest run of each portfolio whose build passed (also a failed run).
+2. The form shows the data of that site, and the earlier change requests. The preview shows the current site.
+3. Change the data, or write new change requests. Then save the spec and start the factory.
+4. The factory makes a new run from that site. The existing site does not change until you approve the new run.
+
+From the command line:
+
+```sh
+node factory/run.mjs specs/<slug>.json --from sites/<slug>    # an approved site
+node factory/run.mjs specs/<slug>.json --from runs/<run-id>   # an earlier run
+```
+
+The code agent gets the earlier requests and keeps their results. `package.json`, `package-lock.json`, `astro.config.mjs`, and `APPROVED_PACKAGES.md` always come from the current template, so an edit can use newly approved packages.
+
+## See what a run changed
+
+Each run writes 2 files in `runs/<run-id>/`:
+
+- `CHANGES.md`: the start point (the template or the existing site), the change requests, what the code agent says that it did, and the files that were added, changed, or removed.
+- `changes.diff`: the line changes, compared with the start point.
+
+After a run, the intake form shows **View changes** and **Line changes** links. `npm run approve` adds the run's `CHANGES.md` to `sites/<slug>/CHANGELOG.md`, newest first, so the approved site keeps a record of all its changes. `sites/<slug>/FACTORY_RUN.json` has the full list of requests (`requestsHistory`).
+
 ## Write a spec by hand
 
 See `spec/schema.json` and the example in `specs/jane-doe.json`. Required fields: `slug`, `name`, `role`, `bio`, `projects`, `skills`, `contact.email`, `theme` (`light`, `dark`, or `ocean`). The optional `requests` list (maximum 5) holds free-text changes for the code agent, for example "Show the project tags as small pills".

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { ROOT } from "./workspace.mjs";
 import { REVIEW_SCHEMA } from "./review-schema.mjs";
+import { editTask, editReviewNote } from "./edit-task.mjs";
 
 const CHECK_SCRIPT = join(ROOT, "factory", "check-site.mjs");
 
@@ -60,11 +61,13 @@ function baseOptions(siteDir, budgetUsd) {
  * Code agent: edits the site in siteDir. `defects` is the list from the last
  * review and the failed checks; it is empty on the first loop.
  */
-export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = "", budgetUsd = 2, maxTurns = 40 } = {}) {
+export async function runCodeAgent(siteDir, spec, { edit = null, defects = [], checkReport = "", budgetUsd = 2, maxTurns = 40 } = {}) {
   const system = await prompt("code-agent");
   const task = defects.length || checkReport
     ? `Fix these problems in the site. Keep all other work.\n\nFailed checks:\n${checkReport || "(none)"}\n\nReview defects:\n${defects.map((d, i) => `${i + 1}. [${d.severity}] ${d.page}: ${d.description} Fix: ${d.fix}`).join("\n") || "(none)"}`
-    : `Build the portfolio site for this specification:\n\n${JSON.stringify(spec, null, 2)}`;
+    : edit
+      ? editTask(spec, edit)
+      : `Build the portfolio site for this specification:\n\n${JSON.stringify(spec, null, 2)}`;
   const finish = `\n\nBefore you finish, run \`node ${CHECK_SCRIPT}\` to run all the factory's checks, and fix every FAIL.`;
   return runAgent("code-agent", task + finish, {
     ...baseOptions(siteDir, budgetUsd),
@@ -81,9 +84,9 @@ export async function runCodeAgent(siteDir, spec, { defects = [], checkReport = 
 }
 
 /** Review agent: read-only. Returns { approved, defects, summary } plus usage. */
-export async function runReviewAgent(siteDir, spec, { checkReport, screenshots, budgetUsd = 1, maxTurns = 30 }) {
+export async function runReviewAgent(siteDir, spec, { edit = null, checkReport, screenshots, budgetUsd = 1, maxTurns = 30 }) {
   const system = await prompt("review-agent");
-  const task = `Today is ${new Date().toISOString().slice(0, 10)}. Do not report a date or year as wrong only because it is later than you expect.\n\nSpecification:\n${JSON.stringify(spec, null, 2)}\n\nAutomated check report:\n${checkReport}\n\nScreenshots (open each one with the Read tool):\n${screenshots.join("\n")}`;
+  const task = `Today is ${new Date().toISOString().slice(0, 10)}. Do not report a date or year as wrong only because it is later than you expect.\n\n${editReviewNote(edit)}Specification:\n${JSON.stringify(spec, null, 2)}\n\nAutomated check report:\n${checkReport}\n\nScreenshots (open each one with the Read tool):\n${screenshots.join("\n")}`;
   const { result, usage } = await runAgent("review-agent", task, {
     ...baseOptions(siteDir, budgetUsd),
     maxTurns,
