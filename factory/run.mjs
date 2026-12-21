@@ -96,7 +96,16 @@ if (agents) {
   }
   const t = daily.today;
   console.log(`[factory] today so far: $${t.costUsd.toFixed(2)} of $${daily.limits.budgetUsd || "no limit"}, ${t.tokens.toLocaleString("en-US")} of ${daily.limits.tokens ? daily.limits.tokens.toLocaleString("en-US") : "no limit"} tokens, ${t.runs} of ${daily.limits.runs || "no limit"} runs`);
-  await agents.init();
+  try {
+    await agents.init();
+  } catch (err) {
+    // For example: no credentials, expired Google sign-in, or no access to the model.
+    console.error(`[factory] the AI provider did not start: ${err.message}`);
+    console.error("[factory] For Vertex AI, run `gcloud auth application-default login` again. Then start the run again.");
+    await log.finish("failed-api", { error: err.message });
+    console.log("\n[factory] status: failed-api");
+    process.exit(1);
+  }
   console.log(`[factory] provider: ${agents.PROVIDER}, model: ${agents.model()}`);
   Object.assign(log.data, { provider: agents.PROVIDER, model: agents.model() });
 }

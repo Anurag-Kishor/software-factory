@@ -82,6 +82,8 @@ export async function openPullRequest(runDir, { repoDir = ROOT, remote = "origin
   const branch = `factory/${run.slug}-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-")}`;
   const edit = run.editOf ? "Update" : "Add";
   const title = `Factory: ${edit.toLowerCase()} ${run.slug} portfolio`;
+  const runJson = await readFile(join(runDir, "run.json"), "utf8");
+  let pushed = false;
   try {
     await git(["worktree", "add", "-b", branch, worktree, `${remote}/${base}`], repoDir);
     await approveInto(runDir, worktree);
@@ -90,9 +92,15 @@ export async function openPullRequest(runDir, { repoDir = ROOT, remote = "origin
     await git(["add", "--all", "--", `sites/${run.slug}`, `specs/${run.slug}.json`], worktree);
     await git(["commit", "-m", `${title}\n\nRun ${run.id}. See sites/${run.slug}/CHANGELOG.md.`], worktree);
     await git(["push", "-u", remote, branch], worktree);
+    pushed = true;
   } finally {
     await exec("git", ["worktree", "remove", "--force", worktree], { cwd: repoDir });
     await rm(worktree, { recursive: true, force: true });
+    if (!pushed) {
+      // Nothing reached the remote: the run can be approved again later.
+      await writeFile(join(runDir, "run.json"), runJson);
+      await exec("git", ["branch", "-D", branch], { cwd: repoDir });
+    }
   }
 
   const repo = githubRepo(remoteUrl);
