@@ -139,11 +139,22 @@ async function listHtml(dir) {
 
 const MIME = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon", ".json": "application/json" };
 
-/** A small static file server for dist/. Returns { url, close }. */
-export async function serve(dir) {
+/**
+ * The base path of the site in the checks. The preview and GitHub Pages also
+ * serve the site under a sub-path, so a link that does not use url() fails here too.
+ */
+export const CHECK_BASE = "/site-check/";
+
+/**
+ * A small static file server for dist/. With a base, only URLs under the base
+ * are served. Returns { url, close }; url includes the base without its last "/".
+ */
+export async function serve(dir, base = "/") {
   const server = createServer(async (req, res) => {
-    let p = join(dir, decodeURIComponent(new URL(req.url, "http://x").pathname));
+    const pathname = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    let p = pathname.startsWith(base) ? join(dir, pathname.slice(base.length - 1)) : null;
     try {
+      if (!p) throw new Error("outside the base");
       if ((await stat(p)).isDirectory()) p = join(p, "index.html");
       const body = await readFile(p);
       res.writeHead(200, { "content-type": MIME[extname(p)] ?? "application/octet-stream" });
@@ -154,7 +165,7 @@ export async function serve(dir) {
     }
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  return { url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) };
+  return { origin: `http://127.0.0.1:${server.address().port}`, url: `http://127.0.0.1:${server.address().port}${base.replace(/\/$/, "")}`, close: () => new Promise((r) => server.close(r)) };
 }
 
 /**
@@ -189,8 +200,8 @@ export async function runChecks(siteDir, { screenshotsDir }) {
   const packageProblems = [...(await findUnapprovedImports(siteDir)), ...(await findChangedProtectedFiles(siteDir))];
   add("approved-packages", packageProblems.length === 0, packageProblems.length ? packageProblems.join("\n") : "only approved packages are imported; protected files are unchanged");
 
-  // 1. Build. The checks use base "/"; the deploy workflow sets its own base.
-  const build = await run("npx", ["astro", "build"], { cwd: siteDir, env: { SITE_BASE: "/" } });
+  // 1. Build under a sub-path (CHECK_BASE), as the preview and GitHub Pages do.
+  const build = await run("npx", ["astro", "build"], { cwd: siteDir, env: { SITE_BASE: CHECK_BASE } });
   add("build", build.code === 0, build.code === 0 ? "astro build passed" : build.output.slice(-4000));
   if (build.code !== 0) return { ok: false, checks, pages: [], screenshots: [] };
 
@@ -216,7 +227,7 @@ export async function runChecks(siteDir, { screenshotsDir }) {
   const screenshots = [];
   const a11yIssues = [];
   await mkdir(screenshotsDir, { recursive: true });
-  const server = await serve(dist);
+  const server = await serve(dist, CHECK_BASE);
 
   let browser;
   try {
@@ -224,21 +235,30 @@ export async function runChecks(siteDir, { screenshotsDir }) {
     const linkResult = await new LinkChecker().check({
       path: server.url + "/",
       recurse: true,
-      linksToSkip: async (link) => !link.startsWith(server.url),
+      linksToSkip: async (link) => !link.startsWith(server.origin),
     });
     const broken = linkResult.links.filter((l) => l.state === "BROKEN");
+    const strip = (u) => u.replace(server.url, "");
+    const outsideBase = broken.some((l) => !l.url.startsWith(server.url + "/"));
     const checked = linkResult.links.filter((l) => l.state === "OK").length;
-    add("internal-links", broken.length === 0, broken.length ? broken.map((l) => `${l.status} ${l.url} (from ${l.parent})`).join("\n") : `${checked} internal links checked`);
+    add("internal-links", broken.length === 0, broken.length ? broken.map((l) => `${l.status} ${l.url.startsWith(server.url + "/") ? strip(l.url) : l.url.replace(server.origin, "")} (from ${strip(l.parent ?? "")})`).join("\n") + (outsideBase ? `\nThe site is served under a sub-path (here ${CHECK_BASE}). A link that starts with "/" and does not use url() goes outside the site. Use url() for every internal link, for example url("#work") or url("projects/").` : "") : `${checked} internal links checked`);
 
     const linked = new Set(
       linkResult.links
-        .filter((l) => l.state === "OK" && l.url.startsWith(server.url))
+        .filter((l) => l.state === "OK" && l.url.startsWith(server.url + "/"))
         .map((l) => {
-          const path = new URL(l.url).pathname;
+          const path = new URL(l.url).pathname.slice(CHECK_BASE.length - 1);
           return path.endsWith("/") || path.endsWith(".html") ? path : path + "/";
         }),
     );
-    const pageIssues = [...nonStatic, ...pageProblems(pages, linked)];
+    const redirects = [];
+    for (const file of htmlFiles) {
+      if (/<meta[^>]+http-equiv=["']?refresh/i.test(await readFile(file, "utf8"))) {
+        const path = "/" + relative(dist, file).replace(/index\.html$/, "").replace(/\\/g, "/");
+        redirects.push(`${path} is a redirect page. To remove a page, delete its file in src/pages/ and remove the links to it. Do not make redirect pages.`);
+      }
+    }
+    const pageIssues = [...nonStatic, ...redirects, ...pageProblems(pages.filter((p) => !redirects.some((r) => r.startsWith(p + " "))), linked)];
     add("pages", pageIssues.length === 0, pageIssues.length ? pageIssues.join("\n") : `${pages.filter((p) => !is404(p)).length} pages (maximum ${maxPages()}): ${pages.filter((p) => !is404(p)).join(", ")}`);
 
     // Home first, then the other pages in order. At most maxPages() + 1 pages get screenshots.

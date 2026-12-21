@@ -177,6 +177,8 @@ A site is not limited to the 4 pages of the template. A change request can add, 
 - A site can have 7 pages or fewer, home included. Set `FACTORY_MAX_PAGES` to change the limit. A 404 page is not counted.
 - Pages are static: `.astro` or `.md` files in `src/pages/`. Dynamic routes and endpoints fail the checks.
 - Each page must have a link to it (the agent adds new pages to the nav). A page with no link fails the checks.
+- To remove a page, the agent deletes its file. A redirect page fails the checks.
+- The checks build the site under a sub-path (`/site-check/`), as the preview and GitHub Pages do. A link that does not use `url()`, for example `/#work`, fails the internal-links check.
 - The agents do not invent content. Put the text of a new page in the request, for example "Add a Talks page with this text: ...". A request can have 1000 characters.
 
 The checks take screenshots of every page, and the review agent examines all of them.

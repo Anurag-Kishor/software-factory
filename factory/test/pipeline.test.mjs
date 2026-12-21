@@ -113,3 +113,18 @@ test("a page with no link to it fails the pages check", { timeout: 120_000 }, as
   assert.equal(pages.ok, false);
   assert.match(pages.details, /\/hidden\//);
 });
+
+test("a redirect page and a link without url() fail the checks", { timeout: 120_000 }, async () => {
+  const runs = await mkdtemp(join(tmpdir(), "factory-"));
+  const { runDir, siteDir } = await createWorkspace(example, runs);
+  await writeFile(join(siteDir, "src/pages/about.astro"), "---\nreturn Astro.redirect('/', 301);\n---\n");
+  const layout = join(siteDir, "src/layouts/Base.astro");
+  await writeFile(layout, (await readFile(layout, "utf8")).replace('{ href: url("projects/"), label: "Projects" }', '{ href: "/#work", label: "Projects" }'));
+  const result = await runChecks(siteDir, { screenshotsDir: join(runDir, "shots") });
+  const pages = result.checks.find((c) => c.name === "pages");
+  assert.equal(pages.ok, false);
+  assert.match(pages.details, /\/about\/ is a redirect page/);
+  const links = result.checks.find((c) => c.name === "internal-links");
+  assert.equal(links.ok, false);
+  assert.match(links.details, /does not use url\(\)/);
+});
