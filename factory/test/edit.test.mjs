@@ -49,7 +49,7 @@ test("an edit starts from the existing site, with the template's package files",
   await assert.rejects(resolveSource(tmp), /not a portfolio site/);
 });
 
-test("the portfolio list has approved sites and the newest run with a preview for each slug", async () => {
+test("the portfolio list has approved sites and every run with a preview", async () => {
   const { tmp } = await approvedSite();
   const runs = join(tmp, "runs");
   for (const [id, at, preview] of [["ada-2026-12-19T10-00-00-000Z", "2026-12-19T10:00:00Z", true], ["ada-2026-12-20T10-00-00-000Z", "2026-12-20T10:00:00Z", true], ["ada-2026-12-21T10-00-00-000Z", "2026-12-21T10:00:00Z", false]]) {
@@ -60,8 +60,11 @@ test("the portfolio list has approved sites and the newest run with a preview fo
     if (preview) await mkdir(join(runs, id, "preview"));
   }
   const list = await listPortfolios({ sitesDir: join(tmp, "sites"), runsDir: runs });
-  assert.deepEqual(list.map((p) => [p.slug, p.kind]), [["ada", "run"], ["jane-doe", "approved"]]);
-  assert.match(list.find((p) => p.slug === "ada").source, /ada-2026-12-20T10-00-00-000Z$/);
+  // Every run with a preview, newest first; a run with no preview is not listed.
+  assert.deepEqual(
+    list.map((p) => [p.slug, p.kind, p.source.split("/").pop()]),
+    [["ada", "run", "ada-2026-12-20T10-00-00-000Z"], ["ada", "run", "ada-2026-12-19T10-00-00-000Z"], ["jane-doe", "approved", "jane-doe"]],
+  );
 });
 
 test("the changes of a run list added, changed, and removed files with a diff", async () => {

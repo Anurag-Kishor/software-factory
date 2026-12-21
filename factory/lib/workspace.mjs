@@ -62,8 +62,7 @@ export async function resolveSource(path) {
 
 /**
  * Existing portfolios that a person can edit: each approved site in sites/,
- * and for each slug the newest run whose build passed (it has a preview).
- * Newest first. Each item: { slug, name, source, kind, status, at }.
+ * and each run whose build passed (it has a preview). Newest first. Each item: { slug, name, source, kind, status, at }.
  */
 export async function listPortfolios({ sitesDir = join(ROOT, "sites"), runsDir = join(ROOT, "runs") } = {}) {
   const items = [];
@@ -75,18 +74,13 @@ export async function listPortfolios({ sitesDir = join(ROOT, "sites"), runsDir =
     const meta = await readJson(join(dir, "FACTORY_RUN.json"));
     items.push({ slug: e.name, name: spec.name, source: relative(ROOT, dir), kind: "approved", status: "approved", at: meta?.approvedAt ?? (await stat(dir)).mtime.toISOString() });
   }
-  const newest = new Map();
   for (const e of await readdir(runsDir, { withFileTypes: true }).catch(() => [])) {
     if (!e.isDirectory() || e.name.startsWith("_")) continue;
     const dir = join(runsDir, e.name);
     const run = await readJson(join(dir, "run.json"));
     if (!run || !existsSync(join(dir, "preview")) || !existsSync(join(dir, "site", "src", "data", "spec.json"))) continue;
-    const at = run.finishedAt ?? run.startedAt ?? "";
-    if ((newest.get(run.slug)?.at ?? "") < at) {
-      const spec = await readJson(join(dir, "site", "src", "data", "spec.json"));
-      newest.set(run.slug, { slug: run.slug, name: spec?.name ?? run.slug, source: relative(ROOT, dir), kind: "run", status: run.status, at, runId: run.id });
-    }
+    const spec = await readJson(join(dir, "site", "src", "data", "spec.json"));
+    items.push({ slug: run.slug, name: spec?.name ?? run.slug, source: relative(ROOT, dir), kind: "run", status: run.status, at: run.finishedAt ?? run.startedAt ?? "", runId: run.id });
   }
-  items.push(...newest.values());
   return items.sort((a, b) => (a.at < b.at ? 1 : -1));
 }
