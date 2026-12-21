@@ -363,6 +363,14 @@ function showResult(text) {
     a.textContent = "Open the site";
     box.appendChild(a);
   }
+  const runId = /\[factory\] run id: (\S+)/.exec(text)?.[1];
+  if (status === "awaiting-approval" && runId) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Create pull request";
+    btn.addEventListener("click", () => approve(runId, btn));
+    box.appendChild(btn);
+  }
   const changes = /\[intake\] changes: (http:\/\/[^\s]+)/.exec(text)?.[1];
   if (changes && new URL(changes).origin === location.origin) {
     for (const [label, href] of [["View changes", changes], ["Line changes", changes.replace(/CHANGES\.md$/, "changes.diff")]]) {
@@ -376,6 +384,40 @@ function showResult(text) {
   }
   $("result").replaceChildren(box);
   $("result").hidden = false;
+}
+
+async function approve(runId, btn) {
+  btn.disabled = true;
+  btn.textContent = "Pushing the branch...";
+  const out = document.createElement("div");
+  try {
+    const res = await fetch("/api/approve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runId }) });
+    const body = await res.json();
+    if (!body.ok) {
+      out.className = "msg bad";
+      out.textContent = `The pull request was not made: ${body.errors.join(" ")}`;
+      btn.disabled = false;
+      btn.textContent = "Create pull request";
+    } else {
+      out.className = "msg good";
+      out.append(body.opened ? "The pull request is open. A reviewer merges it, and then the site deploys. " : `The branch ${body.branch} is pushed. Open the link and click "Create pull request". `);
+      if (body.url && /^https:\/\/github\.com\//.test(body.url)) {
+        const a = document.createElement("a");
+        a.href = body.url;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = body.opened ? "Open the pull request" : "Create it on GitHub";
+        out.appendChild(a);
+      }
+      btn.remove();
+    }
+  } catch (err) {
+    out.className = "msg bad";
+    out.textContent = `The pull request was not made: ${err.message}`;
+    btn.disabled = false;
+    btn.textContent = "Create pull request";
+  }
+  $("result").appendChild(out);
 }
 
 async function buildDraft() {

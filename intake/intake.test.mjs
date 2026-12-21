@@ -29,10 +29,15 @@ async function start() {
   const usage = { blocked: [] };
   const usageStatus = async () => ({ today: { costUsd: 0, tokens: 0, runs: 0 }, limits: { budgetUsd: 5, tokens: 2000000, runs: 20 }, remaining: {}, blocked: usage.blocked });
   const sitesDir = await mkdtemp(join(tmpdir(), "intake-sites-"));
-  const server = createIntakeServer({ specsDir, runsDir, sitesDir, runFactory, usageStatus });
+  const approvals = [];
+  const approveRun = async (runDir) => {
+    approvals.push(runDir);
+    return { code: 0, output: "[approve] branch: factory/ada-lovelace-20261221-100000 (pushed)\n[approve] pr: https://github.com/o/r/pull/7\n" };
+  };
+  const server = createIntakeServer({ specsDir, runsDir, sitesDir, runFactory, approveRun, usageStatus });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${server.address().port}`;
-  return { url, specsDir, runsDir, sitesDir, runs, usage, close: () => new Promise((r) => server.close(r)) };
+  return { url, specsDir, runsDir, sitesDir, runs, usage, approvals, close: () => new Promise((r) => server.close(r)) };
 }
 
 const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -113,6 +118,16 @@ test("a person can fill the form in a browser, save the spec, and start a run", 
     const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
     await tab.getByRole("heading", { name: "Preview home" }).waitFor();
     await tab.close();
+
+    // Approval opens a pull request. Only a run that passed can be approved.
+    await writeFile(join(s.runsDir, RUN_ID, "run.json"), JSON.stringify({ id: RUN_ID, status: "awaiting-approval" }));
+    await page.getByRole("button", { name: "Create pull request" }).click();
+    await page.getByText("The pull request is open.").waitFor();
+    assert.equal(await page.getByRole("link", { name: "Open the pull request" }).getAttribute("href"), "https://github.com/o/r/pull/7");
+    assert.deepEqual(s.approvals, [join(s.runsDir, RUN_ID)]);
+    await writeFile(join(s.runsDir, RUN_ID, "run.json"), JSON.stringify({ id: RUN_ID, status: "approved" }));
+    assert.equal((await post(`${s.url}/api/approve`, { runId: RUN_ID })).status, 409);
+    assert.equal((await post(`${s.url}/api/approve`, { runId: "../x" })).status, 404);
 
     // A bad email is reported, not saved.
     await page.getByLabel("Email").fill("not-an-email");
