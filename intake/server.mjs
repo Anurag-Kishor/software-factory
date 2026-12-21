@@ -103,7 +103,7 @@ function notFound(res) {
   return true;
 }
 
-export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "runs"), sitesDir = join(ROOT, "sites"), runFactory = defaultRun, usageStatus = todayStatus } = {}) {
+export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "runs"), sitesDir = join(ROOT, "sites"), runFactory = defaultRun, approveRun = defaultApprove, usageStatus = todayStatus } = {}) {
   const portfolios = () => listPortfolios({ sitesDir, runsDir });
   /** The site folder for a "source" from the list, or null. Only listed sources are accepted. */
   async function sourceDir(source) {
@@ -144,6 +144,19 @@ export function createIntakeServer({ specsDir = SPECS, runsDir = join(ROOT, "run
         if (!dir) return json(res, 400, { ok: false, errors: ["source is missing"] });
         const { spec, history } = await resolveSource(dir);
         return json(res, 200, { ok: true, source: url.searchParams.get("source"), spec, history });
+      }
+      if (req.method === "POST" && url.pathname === "/api/approve") {
+        // Approve a run as a pull request (factory/approve.mjs --pr).
+        const { runId } = await readJson(req);
+        if (typeof runId !== "string" || !RUN_ID.test(runId) || !existsSync(join(runsDir, runId, "run.json"))) return json(res, 404, { ok: false, errors: ["no such run"] });
+        const run = JSON.parse(await readFile(join(runsDir, runId, "run.json"), "utf8"));
+        if (run.status !== "awaiting-approval") return json(res, 409, { ok: false, errors: [`The run has status "${run.status}". Only a run that passed can be approved.`] });
+        if (running) return json(res, 409, { ok: false, errors: ["A factory run is in progress. Wait for it to finish."] });
+        const { code, output } = await approveRun(join(runsDir, runId));
+        const pr = /\[approve\] pr: (\S+)/.exec(output)?.[1];
+        const compare = /\[approve\] compare: (\S+)/.exec(output)?.[1];
+        if (code !== 0) return json(res, 500, { ok: false, errors: [output.trim().slice(-2000)] });
+        return json(res, 200, { ok: true, url: pr ?? compare ?? null, opened: Boolean(pr), branch: /\[approve\] branch: (\S+)/.exec(output)?.[1] });
       }
       if (req.method === "GET" && url.pathname === "/api/usage") {
         return json(res, 200, { ok: true, ...(await usageStatus()) });
@@ -207,6 +220,10 @@ function defaultRun(file, { noAgent, port, from }) {
   const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, INTAKE_PORT: String(port) } });
   child.stderr.pipe(child.stdout, { end: false });
   return { output: child.stdout, done: new Promise((r) => child.on("close", r)) };
+}
+
+function defaultApprove(runDir) {
+  return run(process.execPath, [join(ROOT, "factory/approve.mjs"), runDir, "--pr"], { cwd: ROOT, timeoutMs: 120_000 });
 }
 
 function json(res, status, body) {
