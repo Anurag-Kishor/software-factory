@@ -86,3 +86,21 @@ async function spawnPr(runDir, repo) {
   process.env.GIT_AUTHOR_EMAIL = process.env.GIT_COMMITTER_EMAIL = "test@example.com";
   return openPullRequest(runDir, { repoDir: repo, useGh: false });
 }
+
+test("a failed push leaves the run ready to approve again", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "approve-fail-"));
+  const remote = join(dir, "remote.git");
+  git(dir, "init", "--bare", "-b", "main", remote);
+  const repo = join(dir, "repo");
+  git(dir, "clone", remote, repo);
+  await writeFile(join(repo, "README.md"), "x\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-m", "start");
+  git(repo, "push", "-u", "origin", "main");
+  // The remote refuses every push, as GitHub does without write access.
+  await writeFile(join(remote, "hooks/pre-receive"), "#!/bin/sh\necho 'Permission denied' >&2\nexit 1\n", { mode: 0o755 });
+  const runDir = await passedRun(dir);
+  await assert.rejects(spawnPr(runDir, repo), /git push .* failed/);
+  assert.equal(JSON.parse(await readFile(join(runDir, "run.json"), "utf8")).status, "awaiting-approval");
+  assert.equal(git(repo, "branch", "--list", "factory/*"), "");
+});
