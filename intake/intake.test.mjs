@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { createIntakeServer } from "./server.mjs";
+import { spawnSync } from "node:child_process";
+import { createWorkspace } from "../factory/lib/workspace.mjs";
 import { launchBrowser } from "../factory/lib/checks.mjs";
 
 const RUN_ID = "ada-lovelace-2026-12-19T15-00-00-000Z";
@@ -15,6 +17,8 @@ async function start() {
   await mkdir(join(runsDir, RUN_ID, "preview", "about"), { recursive: true });
   await writeFile(join(runsDir, RUN_ID, "preview", "index.html"), "<!doctype html><title>Preview home</title><h1>Preview home</h1>");
   await writeFile(join(runsDir, RUN_ID, "preview", "about", "index.html"), "<h1>About</h1>");
+  await writeFile(join(runsDir, RUN_ID, "CHANGES.md"), "# Changes in run test\n");
+  await writeFile(join(runsDir, RUN_ID, "changes.diff"), "diff --git a/x b/x\n");
   const runs = [];
   const runFactory = (file, opts) => {
     runs.push({ file, opts });
@@ -24,10 +28,16 @@ async function start() {
   };
   const usage = { blocked: [] };
   const usageStatus = async () => ({ today: { costUsd: 0, tokens: 0, runs: 0 }, limits: { budgetUsd: 5, tokens: 2000000, runs: 20 }, remaining: {}, blocked: usage.blocked });
-  const server = createIntakeServer({ specsDir, runsDir, runFactory, usageStatus });
+  const sitesDir = await mkdtemp(join(tmpdir(), "intake-sites-"));
+  const approvals = [];
+  const approveRun = async (runDir) => {
+    approvals.push(runDir);
+    return { code: 0, output: "[approve] branch: factory/ada-lovelace-20261221-100000 (pushed)\n[approve] pr: https://github.com/o/r/pull/7\n" };
+  };
+  const server = createIntakeServer({ specsDir, runsDir, sitesDir, runFactory, approveRun, usageStatus });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${server.address().port}`;
-  return { url, specsDir, runs, usage, close: () => new Promise((r) => server.close(r)) };
+  return { url, specsDir, runsDir, sitesDir, runs, usage, approvals, close: () => new Promise((r) => server.close(r)) };
 }
 
 const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -109,6 +119,16 @@ test("a person can fill the form in a browser, save the spec, and start a run", 
     await tab.getByRole("heading", { name: "Preview home" }).waitFor();
     await tab.close();
 
+    // Approval opens a pull request. Only a run that passed can be approved.
+    await writeFile(join(s.runsDir, RUN_ID, "run.json"), JSON.stringify({ id: RUN_ID, status: "awaiting-approval" }));
+    await page.getByRole("button", { name: "Create pull request" }).click();
+    await page.getByText("The pull request is open.").waitFor();
+    assert.equal(await page.getByRole("link", { name: "Open the pull request" }).getAttribute("href"), "https://github.com/o/r/pull/7");
+    assert.deepEqual(s.approvals, [join(s.runsDir, RUN_ID)]);
+    await writeFile(join(s.runsDir, RUN_ID, "run.json"), JSON.stringify({ id: RUN_ID, status: "approved" }));
+    assert.equal((await post(`${s.url}/api/approve`, { runId: RUN_ID })).status, 409);
+    assert.equal((await post(`${s.url}/api/approve`, { runId: "../x" })).status, 404);
+
     // A bad email is reported, not saved.
     await page.getByLabel("Email").fill("not-an-email");
     await page.getByLabel("Replace the existing spec").check();
@@ -145,6 +165,62 @@ test("the default preview builds the template from the form data", { timeout: 12
     // Links inside the preview stay under /draft/.
     await frame.getByRole("link", { name: "Projects", exact: true }).click();
     await frame.getByRole("heading", { name: "A-0 System" }).waitFor();
+  } finally {
+    await browser.close();
+    await s.close();
+  }
+});
+
+/** An approved site "jane-doe" in the server's sites folder, with 1 earlier request. */
+async function addApprovedSite(s) {
+  const { siteDir } = await createWorkspace({ ...example, name: "Jane Approved", requests: ["Show the tags as pills"] }, join(s.runsDir, "_tmp"));
+  const site = join(s.sitesDir, "jane-doe");
+  spawnSync("cp", ["-R", siteDir, site]);
+  spawnSync("rm", [join(site, "node_modules")]);
+  await writeFile(join(site, "FACTORY_RUN.json"), JSON.stringify({ approvedAt: "2026-12-20T10:00:00.000Z", requestsHistory: ["Show the tags as pills"] }));
+  return site;
+}
+
+test("a person can load an existing portfolio, edit it, and see the changes", { timeout: 120_000 }, async () => {
+  const s = await start();
+  const site = await addApprovedSite(s);
+  const browser = await launchBrowser();
+  try {
+    // The API accepts only listed portfolios as a start point.
+    const list = await (await fetch(`${s.url}/api/portfolios`)).json();
+    assert.deepEqual(list.portfolios.map((p) => [p.slug, p.kind]), [["jane-doe", "approved"]]);
+    const source = list.portfolios[0].source;
+    let res = await fetch(`${s.url}/api/portfolio?source=${encodeURIComponent("../../etc")}`);
+    assert.equal(res.status, 400);
+    res = await post(`${s.url}/api/spec`, { spec: example, overwrite: true });
+    res = await post(`${s.url}/api/run`, { slug: "jane-doe", noAgent: true, from: "/etc" });
+    assert.equal(res.status, 400);
+    assert.equal(s.runs.length, 0);
+
+    const page = await browser.newPage();
+    await page.goto(s.url);
+    await page.getByLabel("Portfolio").selectOption(source);
+    await page.getByText(/Editing .*jane-doe/).waitFor();
+    assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Jane Approved");
+    assert.equal(await page.getByLabel("Site address").inputValue(), "jane-doe");
+    assert.equal(await page.getByLabel(/^Change requests/).inputValue(), "");
+    await page.getByText("Show the tags as pills").waitFor();
+    // The preview shows the existing site, not the template.
+    await page.getByText(/Current site, /).waitFor({ timeout: 60_000 });
+    await page.frameLocator("#draft-frame").getByRole("heading", { name: "Jane Approved" }).waitFor();
+
+    await page.getByLabel(/^Change requests/).fill("Make the headings larger.");
+    await page.getByRole("button", { name: "Save the spec" }).click();
+    await page.getByText("Saved as specs/jane-doe.json").waitFor();
+    await page.getByLabel("Test run without the AI agents").check();
+    await page.getByRole("button", { name: "Start the factory" }).click();
+    await page.getByText("The site passed all checks and the review.").waitFor();
+    assert.equal(s.runs[0].opts.from, site);
+    const changes = page.getByRole("link", { name: "View changes" });
+    assert.equal(await changes.getAttribute("href"), `${s.url}/changes/${RUN_ID}/CHANGES.md`);
+    assert.match(await (await fetch(`${s.url}/changes/${RUN_ID}/CHANGES.md`)).text(), /Changes in run/);
+    assert.match(await (await fetch(`${s.url}/changes/${RUN_ID}/changes.diff`)).text(), /diff --git/);
+    assert.equal((await fetch(`${s.url}/changes/${RUN_ID}/run.json`)).status, 404);
   } finally {
     await browser.close();
     await s.close();

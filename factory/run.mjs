@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 // The factory orchestrator.
 //
-//   node factory/run.mjs <spec.json> [--no-agent] [--max-loops 3] [--budget 5]
+//   node factory/run.mjs <spec.json> [--no-agent] [--max-loops 3] [--budget 5] [--from sites/<slug> | runs/<id>]
 //
 // Pipeline: validate -> workspace -> code agent -> checks -> review agent
 //           -> fix loop (max N) -> awaiting human approval.
 // --no-agent skips both agents: the template renders the spec as it is. Use it
 // to test the pipeline without an API key.
+// --from edits an existing portfolio: the run starts from that site, not from the
+// template, and the code agent makes only the changes in the spec.
 import { parseArgs } from "node:util";
 import { join, relative } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { loadSpec, validateSpec } from "./lib/validate.mjs";
-import { createWorkspace, ROOT } from "./lib/workspace.mjs";
+import { createWorkspace, resolveSource, ROOT, TEMPLATE } from "./lib/workspace.mjs";
+import { snapshot, writeChanges } from "./lib/changes.mjs";
+import { cp, mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { runChecks, formatChecks, run } from "./lib/checks.mjs";
 import { rename, rm } from "node:fs/promises";
 import { RunLog } from "./lib/log.mjs";
@@ -23,12 +28,13 @@ const { values, positionals } = parseArgs({
     "no-agent": { type: "boolean", default: false },
     "max-loops": { type: "string", default: "3" },
     budget: { type: "string", default: "5" },
+    from: { type: "string" },
   },
 });
 
 const specPath = positionals[0];
 if (!specPath) {
-  console.error("Usage: node factory/run.mjs <spec.json> [--no-agent] [--max-loops 3] [--budget 5]");
+  console.error("Usage: node factory/run.mjs <spec.json> [--no-agent] [--max-loops 3] [--budget 5] [--from sites/<slug> | runs/<id>]");
   process.exit(2);
 }
 const maxLoops = Number(values["max-loops"]);
@@ -43,12 +49,32 @@ if (!specOk) {
   process.exit(1);
 }
 
-// 2. Workspace.
-const { id, runDir, siteDir } = await createWorkspace(spec);
-const log = new RunLog(runDir, { id, spec: relative(ROOT, specPath), slug: spec.slug, agents: useAgents, maxLoops, budgetUsd });
+// 2. Workspace: a copy of the template, or of the existing site for an edit.
+let source = null;
+if (values.from) {
+  try {
+    source = await resolveSource(values.from);
+  } catch (err) {
+    console.error(`[factory] --from: ${err.message}`);
+    process.exit(1);
+  }
+}
+const edit = source ? { from: relative(ROOT, source.siteDir), earlierRequests: source.history } : null;
+// A request that is already in the history (the same text) is not added again.
+const requestsHistory = [...(source?.history ?? []), ...(spec.requests ?? []).filter((r) => !(source?.history ?? []).includes(r))];
+const { id, runDir, siteDir } = await createWorkspace(spec, undefined, { from: source?.siteDir });
+const log = new RunLog(runDir, { id, spec: relative(ROOT, specPath), slug: spec.slug, agents: useAgents, maxLoops, budgetUsd, editOf: edit?.from ?? null, requestsHistory });
 await log.step("validate", { ok: true, summary: "spec is valid" });
-await log.step("workspace", { ok: true, summary: relative(ROOT, siteDir) });
+await log.step("workspace", { ok: true, summary: edit ? `${relative(ROOT, siteDir)} (edit of ${edit.from})` : relative(ROOT, siteDir) });
 console.log(`[factory] run id: ${id}`);
+
+// The start point, to show what the run changed: the site before the agents, with the
+// spec of the start point (the existing site's spec, or the template's example data).
+const startDir = join(runDir, "start");
+await snapshot(siteDir, startDir);
+if (source) await writeFile(join(startDir, "src/data/spec.json"), JSON.stringify(source.spec, null, 2) + "\n");
+else if (existsSync(join(TEMPLATE, "src/data/spec.json"))) await cp(join(TEMPLATE, "src/data/spec.json"), join(startDir, "src/data/spec.json"));
+if (edit) console.log(`[factory] edit of ${edit.from} (${edit.earlierRequests.length} earlier requests)`);
 
 // The run's budget is the smaller of --budget and what is left of today's limits.
 let daily = { remaining: { costUsd: Infinity, tokens: Infinity } };
@@ -101,7 +127,7 @@ let apiError = null;
 for (loop = 1; loop <= maxLoops; loop++) {
   // 3. Code agent (first loop: build; later loops: fix).
   if (agents) {
-    const { result, usage } = await agents.runCodeAgent(siteDir, spec, { defects, checkReport, budgetUsd: remaining() * 0.7, tokenBudget: remainingTokens() * 0.8 });
+    const { result, usage } = await agents.runCodeAgent(siteDir, spec, { edit, defects, checkReport, budgetUsd: remaining() * 0.7, tokenBudget: remainingTokens() * 0.8 });
     await agentStep(`code-agent#${loop}`, usage, { ok: usage.ok, summary: result.result?.slice(0, 500) || result.subtype });
     if (overBudget()) break;
     if (String(usage.subtype).startsWith("error_api")) {
@@ -120,7 +146,7 @@ for (loop = 1; loop <= maxLoops; loop++) {
 
   // 5. Review agent (only when the checks pass; the code agent fixes check failures first).
   if (checks.ok) {
-    const r = await agents.runReviewAgent(siteDir, spec, { checkReport: formatChecks(checks), screenshots: checks.screenshots, budgetUsd: Math.min(1.5, remaining()) });
+    const r = await agents.runReviewAgent(siteDir, spec, { edit, checkReport: formatChecks(checks), screenshots: checks.screenshots, budgetUsd: Math.min(1.5, remaining()) });
     review = r.review;
     await agentStep(`review-agent#${loop}`, r.usage, { ok: review.approved, review, summary: review.summary });
     if (review.approved) break;
@@ -150,10 +176,12 @@ if (checks?.checks.find((c) => c.name === "build")?.ok) {
 }
 await log.finish(status, { loops: Math.min(loop, maxLoops), review, preview });
 await writeFile(join(runDir, "REPORT.md"), report());
+await writeChanges(runDir, { startDir, siteDir, spec, edit, steps: log.data.steps, status });
 
 if (checks && !checks.ok) console.log(`\n[factory] failed checks:\n${formatChecks(checks)}`);
 console.log(`\n[factory] status: ${status}`);
 console.log(`[factory] run log: ${relative(ROOT, join(runDir, "run.json"))}`);
+console.log(`[factory] changes: ${relative(ROOT, join(runDir, "CHANGES.md"))} (line changes: ${relative(ROOT, join(runDir, "changes.diff"))})`);
 console.log(`[factory] cost: $${log.data.totals.costUsd.toFixed(4)}, agent turns: ${log.data.totals.agentTurns}, time: ${(log.data.durationMs / 1000).toFixed(1)} s`);
 if (preview) {
   console.log(`[factory] preview-ready: ${id}`);
@@ -169,6 +197,7 @@ function report() {
     "",
     `- Status: **${status}**`,
     `- Spec: \`${d.spec}\``,
+    ...(edit ? [`- Edit of: \`${edit.from}\``] : []),
     `- Agents: ${useAgents ? `${d.provider} (${d.model})` : "off (--no-agent)"}`,
     `- Loops: ${Math.min(loop, maxLoops)} of ${maxLoops}`,
     `- Cost: $${d.totals.costUsd.toFixed(4)} (input ${d.totals.inputTokens} tokens, output ${d.totals.outputTokens} tokens)`,

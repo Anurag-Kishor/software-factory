@@ -20,7 +20,7 @@ spec.json ─► 1 validate ─► 2 workspace ─► 3 code agent ─► 4 chec
 | 4. Checks | Approved packages only, build, page rules (home page required, 7 pages maximum with `FACTORY_MAX_PAGES`, static `.astro`/`.md` pages only, a link to each page), HTML validation, internal links, axe accessibility (serious and critical), no horizontal scroll, screenshots at 375 px and 1280 px. A failure gives the element, its HTML, and the reason (for contrast: the colors and the ratio). The code agent can run the same checks itself (`node factory/check-site.mjs <site>`). | `factory/lib/checks.mjs` |
 | 5. Review agent | A read-only agent compares the screenshots and source with the spec. It returns structured JSON: `approved`, `defects`. | `prompts/review-agent.md` |
 | 6. Fix loop | Failed checks or blocker defects go back to the code agent. Maximum 3 loops. | `factory/run.mjs` |
-| 7. Human gate | A passed run has status `awaiting-approval`. The factory also builds a preview copy in `runs/<id>/preview/`, which the intake server shows at `/preview/<id>/`. `npm run approve` copies the site to `sites/<slug>/`. In GitHub Actions, the factory opens a pull request instead. | `factory/approve.mjs`, `.github/workflows/factory.yml` |
+| 7. Human gate | A passed run has status `awaiting-approval`. The factory also builds a preview copy in `runs/<id>/preview/`, which the intake server shows at `/preview/<id>/`. `npm run approve -- <run> --pr` (or **Create pull request** in the intake form) pushes a branch with only `sites/<slug>/` and `specs/<slug>.json`, and opens a pull request. CI checks the changed site again; a person reviews and merges; the deploy workflow publishes it. In GitHub Actions, the factory run opens the pull request itself. | `factory/approve.mjs`, `.github/workflows/factory.yml` |
 | 8. Deploy | On each push to `main`, every site in `sites/` is built and published to GitHub Pages at `/<repo>/<slug>/`. | `.github/workflows/deploy.yml` |
 
 Support parts:
@@ -91,9 +91,14 @@ npm run factory -- specs/jane-doe.json --no-agent
 # Options
 npm run factory -- specs/jane-doe.json --max-loops 3 --budget 5
 
-# Approve a passed run
+# Approve a passed run: push a branch and open a pull request (recommended)
+npm run approve -- runs/<run-id> --pr
+
+# Or copy the site to sites/<slug>/ in your checkout, and commit it yourself
 npm run approve -- runs/<run-id>
 ```
+
+With `--pr`, your local checkout does not change: the factory makes the branch in a temporary git worktree from `origin`'s default branch. It needs `git push` access to `origin`. If the GitHub CLI is installed and signed in (`gh auth login`), the pull request opens automatically. If not, the command prints a link; open it and click **Create pull request**. The pull request description is the run's `CHANGES.md`.
 
 The checks start Chromium in this order: `CHROME_PATH`, Playwright's headless shell, Playwright's full Chromium, the installed Google Chrome. If none starts, the run stops with an error, not a failed check. If Playwright cannot download a browser, set `CHROME_PATH` to a local Chrome, for example `CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
 
@@ -161,9 +166,40 @@ npm run intake      # then open http://127.0.0.1:4321
 3. Click **Save the spec**. The server validates the spec with `spec/schema.json` and saves it as `specs/<address>.json`. If an item is not valid, the page lists the items to correct.
 4. Click **Start the factory**. The page shows the run output. Select **Test run without the AI agents** for a run with no cost.
 5. When the run ends, click **Open the site**. The built site opens in a new tab at `http://127.0.0.1:4321/preview/<run-id>/`. The link also shows for a failed run if its build passed, so you can see what went wrong.
-6. If the status is `awaiting-approval`, approve it with `npm run approve -- runs/<run-id>`.
+6. If the status is `awaiting-approval`, click **Create pull request**. The page pushes a branch and shows the link to the pull request (see `--pr` above).
+7. A person reviews the pull request. The `sites` job in CI runs the factory's checks on the changed site again. Merge the pull request, and the deploy workflow publishes the site at `https://<owner>.github.io/<repo>/<slug>/`.
+8. Run `git pull`, so that `sites/` on your computer has the new site, and **Start from** lists it for the next edit.
 
 The server listens on `127.0.0.1` only and runs one factory run at a time. It does not replace an existing spec unless you select **Replace the existing spec**.
+
+## Edit an existing portfolio
+
+The factory can change a site that it made before, not only make new sites. An edit starts from the existing site, not from the template, so the design and the earlier changes stay.
+
+In the intake form:
+
+1. In **Start from**, select the portfolio. The list has each approved site in `sites/`, and the newest run of each portfolio whose build passed (also a failed run).
+2. The form shows the data of that site, and the earlier change requests. The preview shows the current site.
+3. Change the data, or write new change requests. Then save the spec and start the factory.
+4. The factory makes a new run from that site. The existing site does not change until you approve the new run.
+
+From the command line:
+
+```sh
+node factory/run.mjs specs/<slug>.json --from sites/<slug>    # an approved site
+node factory/run.mjs specs/<slug>.json --from runs/<run-id>   # an earlier run
+```
+
+The code agent gets the earlier requests and keeps their results. `package.json`, `package-lock.json`, `astro.config.mjs`, and `APPROVED_PACKAGES.md` always come from the current template, so an edit can use newly approved packages.
+
+## See what a run changed
+
+Each run writes 2 files in `runs/<run-id>/`:
+
+- `CHANGES.md`: the start point (the template or the existing site), the change requests, what the code agent says that it did, and the files that were added, changed, or removed.
+- `changes.diff`: the line changes, compared with the start point.
+
+After a run, the intake form shows **View changes** and **Line changes** links. `npm run approve` adds the run's `CHANGES.md` to `sites/<slug>/CHANGELOG.md`, newest first, so the approved site keeps a record of all its changes. `sites/<slug>/FACTORY_RUN.json` has the full list of requests (`requestsHistory`).
 
 ## Write a spec by hand
 

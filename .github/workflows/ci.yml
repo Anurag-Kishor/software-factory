@@ -24,3 +24,40 @@ jobs:
         run: node factory/validate.mjs spec/examples/*.json $(ls specs/*.json 2>/dev/null)
       - name: Pipeline tests (no agents)
         run: npm test
+
+  # A pull request from the factory adds or changes sites/<slug>/. Run the
+  # factory's checks again on each changed site, before a person merges it.
+  sites:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Find the changed sites
+        id: changed
+        run: |
+          slugs=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- sites/ | cut -d/ -f2 | sort -u | { grep -E '^[a-z0-9]+(-[a-z0-9]+)*$' || true; } | while read -r s; do if [ -f "sites/$s/package.json" ]; then echo "$s"; fi; done | tr '\n' ' ')
+          echo "slugs=$slugs" >> "$GITHUB_OUTPUT"
+          echo "Changed sites: ${slugs:-none}"
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.slugs != ''
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            template/package-lock.json
+      - if: steps.changed.outputs.slugs != ''
+        run: npm ci && npm ci --prefix template && npx playwright install --with-deps chromium
+      - name: Check each changed site
+        if: steps.changed.outputs.slugs != ''
+        env:
+          SLUGS: ${{ steps.changed.outputs.slugs }}
+        run: |
+          for slug in $SLUGS; do
+            echo "::group::sites/$slug"
+            ln -s "$PWD/template/node_modules" "sites/$slug/node_modules"
+            node factory/check-site.mjs "sites/$slug"
+            echo "::endgroup::"
+          done

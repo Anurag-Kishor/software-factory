@@ -30,6 +30,7 @@
   .actions { display:flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
   .check { display:flex; gap: 8px; align-items:center; font-weight: 400; }
   .check input { width:auto; }
+  #start { padding-bottom: 12px; }
   #messages { margin: 16px 0; }
   .msg { border-radius: 6px; padding: 10px 14px; margin-bottom: 8px; }
   .msg.bad { background:#fef2f2; color: var(--bad); border:1px solid #fecaca; }
@@ -48,6 +49,18 @@
   <h1>Order a portfolio site</h1>
   <p class="lead">Fill in the form. The factory makes the site, tests it, and reviews it. You approve it before it goes live.</p>
   <p id="usage" class="hint" aria-live="polite"></p>
+
+  <fieldset id="start">
+    <legend>Start from</legend>
+    <div class="field"><label for="source">Portfolio</label>
+      <select id="source"><option value="">A new portfolio (from the template)</option></select>
+    </div>
+    <p class="hint" id="source-hint">To change a site that the factory made before, select it. The form then shows its data, and the factory edits that site, not the template.</p>
+    <div id="earlier" hidden>
+      <p class="hint" style="margin-bottom:4px">Earlier change requests (already done; the agent keeps them):</p>
+      <ol id="earlier-list" class="hint" style="margin-top:0"></ol>
+    </div>
+  </fieldset>
 
   <form id="form" novalidate>
     <fieldset>
@@ -137,6 +150,7 @@ const $ = (id) => document.getElementById(id);
 const projects = $("projects");
 let slugEdited = false;
 let savedSlug = null;
+let editSource = ""; // "" for a new portfolio, else a source from /api/portfolios.
 
 function slugify(s) {
   return s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -194,6 +208,65 @@ function buildSpec() {
   return spec;
 }
 
+function fillForm(spec) {
+  for (const k of ["name", "role", "bio", "slug", "tagline", "avatarUrl"]) $(k).value = spec[k] ?? "";
+  $("skills").value = (spec.skills ?? []).join(", ");
+  for (const k of ["email", "github", "linkedin", "website"]) $(k).value = spec.contact?.[k] ?? "";
+  $("theme").value = spec.theme ?? "light";
+  projects.replaceChildren();
+  for (const p of spec.projects ?? []) {
+    addProject();
+    const node = projects.lastElementChild;
+    node.querySelector(".p-title").value = p.title ?? "";
+    node.querySelector(".p-description").value = p.description ?? "";
+    node.querySelector(".p-link").value = p.link ?? "";
+    node.querySelector(".p-image").value = p.image ?? "";
+    node.querySelector(".p-tags").value = (p.tags ?? []).join(", ");
+  }
+  if (!projects.children.length) addProject();
+  $("requests").value = ""; // Earlier requests are done; new requests go here.
+  slugEdited = true;
+}
+
+async function loadPortfolios() {
+  try {
+    const body = await (await fetch("/api/portfolios")).json();
+    const select = $("source");
+    for (const p of body.portfolios ?? []) {
+      const o = document.createElement("option");
+      o.value = p.source;
+      const when = p.at ? new Date(p.at).toLocaleString() : "";
+      o.textContent = `${p.name} (${p.slug}): ${p.kind === "approved" ? "approved site" : `run, ${p.status}`}${when ? `, ${when}` : ""}`;
+      select.appendChild(o);
+    }
+  } catch {
+    // The list is optional; a new portfolio still works.
+  }
+}
+
+async function selectSource() {
+  editSource = $("source").value;
+  $("earlier").hidden = true;
+  $("draft-view").hidden = true;
+  $("run-panel").hidden = true;
+  savedSlug = null;
+  $("draft").textContent = editSource ? "Preview the current site" : "Preview the default site";
+  if (!editSource) {
+    $("source-hint").textContent = "To change a site that the factory made before, select it. The form then shows its data, and the factory edits that site, not the template.";
+    return;
+  }
+  const body = await (await fetch(`/api/portfolio?source=${encodeURIComponent(editSource)}`)).json();
+  if (!body.ok) { showMessage("bad", "The portfolio did not load:", body.errors); return; }
+  fillForm(body.spec);
+  $("overwrite").checked = true;
+  $("source-hint").textContent = `Editing ${editSource}. Change the data or write new change requests, then save and start the factory. The factory makes a new run from this site; the site itself does not change until you approve the run.`;
+  const list = $("earlier-list");
+  list.replaceChildren();
+  for (const r of body.history ?? []) { const li = document.createElement("li"); li.textContent = r; list.appendChild(li); }
+  $("earlier").hidden = !(body.history ?? []).length;
+  buildDraft();
+}
+
 function showMessage(kind, title, items = []) {
   const box = document.createElement("div");
   box.className = `msg ${kind}`;
@@ -242,7 +315,7 @@ $("run").addEventListener("click", async () => {
   log.textContent = "";
   $("result").hidden = true;
   try {
-    const res = await fetch("/api/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: savedSlug, noAgent: $("no-agent").checked }) });
+    const res = await fetch("/api/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: savedSlug, noAgent: $("no-agent").checked, from: editSource || undefined }) });
     if (!res.ok) {
       const body = await res.json();
       log.textContent = body.errors.join("\n");
@@ -290,8 +363,61 @@ function showResult(text) {
     a.textContent = "Open the site";
     box.appendChild(a);
   }
+  const runId = /\[factory\] run id: (\S+)/.exec(text)?.[1];
+  if (status === "awaiting-approval" && runId) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Create pull request";
+    btn.addEventListener("click", () => approve(runId, btn));
+    box.appendChild(btn);
+  }
+  const changes = /\[intake\] changes: (http:\/\/[^\s]+)/.exec(text)?.[1];
+  if (changes && new URL(changes).origin === location.origin) {
+    for (const [label, href] of [["View changes", changes], ["Line changes", changes.replace(/CHANGES\.md$/, "changes.diff")]]) {
+      const a = document.createElement("a");
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = label;
+      box.appendChild(a);
+    }
+  }
   $("result").replaceChildren(box);
   $("result").hidden = false;
+}
+
+async function approve(runId, btn) {
+  btn.disabled = true;
+  btn.textContent = "Pushing the branch...";
+  const out = document.createElement("div");
+  try {
+    const res = await fetch("/api/approve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runId }) });
+    const body = await res.json();
+    if (!body.ok) {
+      out.className = "msg bad";
+      out.textContent = `The pull request was not made: ${body.errors.join(" ")}`;
+      btn.disabled = false;
+      btn.textContent = "Create pull request";
+    } else {
+      out.className = "msg good";
+      out.append(body.opened ? "The pull request is open. A reviewer merges it, and then the site deploys. " : `The branch ${body.branch} is pushed. Open the link and click "Create pull request". `);
+      if (body.url && /^https:\/\/github\.com\//.test(body.url)) {
+        const a = document.createElement("a");
+        a.href = body.url;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = body.opened ? "Open the pull request" : "Create it on GitHub";
+        out.appendChild(a);
+      }
+      btn.remove();
+    }
+  } catch (err) {
+    out.className = "msg bad";
+    out.textContent = `The pull request was not made: ${err.message}`;
+    btn.disabled = false;
+    btn.textContent = "Create pull request";
+  }
+  $("result").appendChild(out);
 }
 
 async function buildDraft() {
@@ -300,7 +426,7 @@ async function buildDraft() {
   btn.textContent = "Building the preview...";
   $("draft-messages").replaceChildren();
   try {
-    const res = await fetch("/api/draft", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ spec: buildSpec() }) });
+    const res = await fetch("/api/draft", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ spec: buildSpec(), from: editSource || undefined }) });
     const body = await res.json();
     if (!body.ok) {
       const box = document.createElement("div");
@@ -315,7 +441,7 @@ async function buildDraft() {
     }
     $("draft-frame").src = body.url;
     $("draft-open").href = body.url;
-    $("draft-status").textContent = `Default design, ${$("theme").selectedOptions[0].textContent} theme. Change the form and click the button again to update it.`;
+    $("draft-status").textContent = `${editSource ? "Current site" : "Default design"}, ${$("theme").selectedOptions[0].textContent} theme, with the data in the form. Change the form and click the button again to update it.`;
     $("draft-view").hidden = false;
   } catch (err) {
     const box = document.createElement("div");
@@ -324,7 +450,7 @@ async function buildDraft() {
     $("draft-messages").replaceChildren(box);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Preview the default site";
+    btn.textContent = editSource ? "Preview the current site" : "Preview the default site";
   }
 }
 
@@ -346,8 +472,11 @@ $("draft").addEventListener("click", buildDraft);
 // When a preview is open, a new theme updates it.
 $("theme").addEventListener("change", () => { if (!$("draft-view").hidden) buildDraft(); });
 
+$("source").addEventListener("change", selectSource);
+
 addProject();
 loadUsage();
+loadPortfolios();
 </script>
 </body>
 </html>
