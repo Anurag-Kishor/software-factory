@@ -1,0 +1,26 @@
+{
+  "slug": "anurag-kishor",
+  "name": "Anurag kishor",
+  "role": "AI Engineer",
+  "bio": "asdasfdwefjru23ur23ndcsvkvadsgn3rkjht34ji",
+  "projects": [
+    {
+      "title": "Test project",
+      "description": "asdjweorhouwersbdhjcnakldjfipjew"
+    }
+  ],
+  "skills": [
+    "AI",
+    "LLM",
+    "Voice AI",
+    "GCP",
+    "AWS"
+  ],
+  "contact": {
+    "email": "anuragkakkan2014@gmail.com"
+  },
+  "theme": "ocean",
+  "requests": [
+    "Make background light red"
+  ]
+}
